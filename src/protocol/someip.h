@@ -37,6 +37,7 @@ static constexpr uint16_t kEventRdiChunkBase = 0x8100;  // v1.2.0: chunk k = bas
 static constexpr uint16_t kRdiMaxChunks      = 76;      // k = 0..75 (0x8100~0x814B)
 static constexpr uint16_t kEventShii    = 0x8003;
 static constexpr uint16_t kEventSpi     = 0x8004;
+static constexpr uint16_t kEventPmoi    = 0x8005;
 
 // --- E2E header, 20B CRC-32 (data streams and Config API) ---
 

@@ -11,6 +11,8 @@ Covers sensor discovery, RDI/SHII/SPI data reception, CSII vehicle input, the Co
 
 > **Version 2.2.0**: tracks AFI920 interface v1.2.0 (firmware v3.1.2) and receives data from interface v1.1.0 (firmware v3.1.1) and v1.0.x sensors (firmware 3.0.0 to 3.1.0). See [CHANGELOG.md](CHANGELOG.md).
 
+> **Branch `feature/temp-pmoi`**: PMOI test build on top of v2.2.0. Besides RDI/SHII/SPI it receives PMOI (Event `0x8005`, TCP 30512) from the PMOI test build of firmware 3.1.2 and from firmware 3.1.0 sensors whose Discovery reports `objects_port`. Enable it with `AfiSdkConfig::enable_pmoi`, `pmoi_port` and `RegRecvCallback(const AfiPmoiFrame&)` (C++), or `AfiSdkConfig.pmoi_port` with `afi_sdk.streams.parse_pmoi_frame()` (Python). Release firmware does not send PMOI.
+
 > **bitsensing**: [bitsensing.com](https://bitsensing.com)
 
 ---
@@ -280,6 +282,7 @@ python -c "import afi_sdk; print(afi_sdk.__version__)"
 | 30509 | TCP/UDP | Sensor → Host | `0x8100`–`0x814B` | RDI chunk k = 0 to 75 (interface v1.2.0) |
 | 30510 | TCP/UDP | Sensor → Host | `0x8003` | SHII (Sensor Health Information) |
 | 30511 | TCP/UDP | Sensor → Host | `0x8004` | SPI (Sensor Performance Information) |
+| 30512 | TCP | Sensor → Host | `0x8005` | PMOI (Potentially Moving Object Interface; `feature/temp-pmoi`, PMOI test firmware only) |
 | 30520 | UDP | Host ↔ Sensor | (none) | Discovery (Broadcast) |
 
 > **Note:** The default data stream transport is TCP: the host connects to the sensor at the stream port. Over UDP the host binds the stream port and accepts only datagrams whose source is `sensor_ip`. Set `stream_transport` globally, or use `rdi_transport`, `shi_transport`, and `spi_transport` as per-stream overrides; the value must match the protocol the sensor is configured to send (`GetNetworkConfig`). CSII uses UDP on interface v1.1.0 and later, TCP on v1.0.x. The SDK picks the CSII transport from the sensor's interface generation, and `csii_transport` overrides it.
@@ -300,6 +303,7 @@ The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0)
 | CSII | UDP 30501 | UDP 30501 | TCP 30501 |
 | Config API | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
 | Firmware update | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
+| PMOI reception (`feature/temp-pmoi` only) | PMOI test build of FW 3.1.2: TCP 30512 when Discovery reports `objects_port` | Not sent | FW 3.1.0: when Discovery reports `objects_port` |
 
 Interface v1.2.0 sends one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
 

@@ -53,6 +53,7 @@ typedef enum {
 #define BTS_SOMEIP_EVENT_RDI            (0x8002u)  /* RDI header A and header B (same Event ID) */
 #define BTS_SOMEIP_EVENT_SHII           (0x8003u)
 #define BTS_SOMEIP_EVENT_SPI            (0x8004u)
+#define BTS_SOMEIP_EVENT_PMOI           (0x8005u)  /* reserved, not transmitted */
 #define BTS_SOMEIP_EVENT_SECURITY       (0x8008u)  /* Security Event, reserved, not transmitted */
 #define BTS_SOMEIP_EVENT_RDI_CHUNK_BASE (0x8100u)  /* RDI chunk k = base + k, k = 0..75 */
 

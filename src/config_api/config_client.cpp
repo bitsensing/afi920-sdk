@@ -333,6 +333,7 @@ int ConfigClient::SetStreamDestination(AfiStreamKind kind, const AfiStreamDestin
         case AfiStreamKind::kDetection:   prefix = "detection"; break;
         case AfiStreamKind::kHealth:      prefix = "health"; break;
         case AfiStreamKind::kPerformance: prefix = "performance"; break;
+        case AfiStreamKind::kObjects:     break;  // No Config API destination
     }
     if (!prefix) return kInvalidParam;
 

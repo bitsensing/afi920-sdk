@@ -97,6 +97,8 @@ class AfiSdkConfig:
     #: v1.1.0 and later, TCP on v1.0.x, UDP while unknown); "udp" or "tcp"
     #: forces one.
     csii_transport: str = ""
+    # Appended to preserve existing positional dataclass construction.
+    pmoi_port: int = 30512
 
 
 # ── Enums ──

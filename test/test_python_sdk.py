@@ -77,12 +77,14 @@ def make_sdk():
 
 
 def test_config_positional_order():
+    assert AfiSdkConfig().pmoi_port == 30512
     legacy = AfiSdkConfig(
         "127.0.0.1", 30000, 30001, 30002, 30003, 30004, 0.25, "udp", False)
     assert legacy.spi_port == 30004
     assert legacy.timeout == 0.25
     assert legacy.stream_transport == "udp"
     assert legacy.validate_e2e is False
+    assert legacy.pmoi_port == 30512
 
 
 def test_stream_destination_keys_match_v110():

@@ -8,6 +8,7 @@ add_library(afi_sdk STATIC
     protocol/csii_builder.cpp
     protocol/rdi_parser.cpp
     protocol/rdi_assembler.cpp
+    protocol/pmoi_parser.cpp
     protocol/shi_parser.cpp
     protocol/spi_parser.cpp
     transport/udp_receiver.cpp
@@ -29,6 +30,7 @@ set(AFI_INTERFACE_HEADERS
     AFI920/bts_iso23150_shi.h
     AFI920/bts_iso23150_spi.h
     AFI920/bts_iso23150_csii.h
+    AFI920/bts_iso23150_pmoi.h
 )
 
 

@@ -11,6 +11,8 @@ bitsensing **AFI920 4D Imaging Radar**용 C++ 및 Python SDK이다.
 
 > **Version 2.2.0**은 AFI920 인터페이스 v1.2.0(펌웨어 v3.1.2)을 기준으로 하며, 인터페이스 v1.1.0(펌웨어 v3.1.1)과 v1.0.x(펌웨어 3.0.0~3.1.0) 센서의 데이터도 수신한다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)에서 확인한다.
 
+> **`feature/temp-pmoi` 브랜치**는 v2.2.0 기반 PMOI 시험 빌드이다. RDI/SHII/SPI와 함께, 펌웨어 3.1.2 PMOI 시험 빌드와 Discovery가 `objects_port`를 보고하는 펌웨어 3.1.0 센서의 PMOI(Event `0x8005`, TCP 30512)를 수신한다. C++에서는 `AfiSdkConfig::enable_pmoi`, `pmoi_port`, `RegRecvCallback(const AfiPmoiFrame&)`로, Python에서는 `AfiSdkConfig.pmoi_port`와 `afi_sdk.streams.parse_pmoi_frame()`으로 사용한다. 정식 펌웨어는 PMOI를 송출하지 않는다.
+
 > **bitsensing** [bitsensing.com](https://bitsensing.com)
 
 ---
@@ -280,6 +282,7 @@ python -c "import afi_sdk; print(afi_sdk.__version__)"
 | 30509 | TCP/UDP | 센서 → 호스트 | `0x8100`–`0x814B` | RDI chunk k = 0~75 (인터페이스 v1.2.0) |
 | 30510 | TCP/UDP | 센서 → 호스트 | `0x8003` | SHII (Sensor Health Information) |
 | 30511 | TCP/UDP | 센서 → 호스트 | `0x8004` | SPI (Sensor Performance Information) |
+| 30512 | TCP | 센서 → 호스트 | `0x8005` | PMOI (Potentially Moving Object Interface, `feature/temp-pmoi` 및 PMOI 시험 펌웨어 전용) |
 | 30520 | UDP | 호스트 ↔ 센서 | (없음) | Discovery (Broadcast) |
 
 > **참고** 기본 데이터 스트림 전송 방식은 TCP이며, 호스트가 센서의 스트림 포트로 접속한다. UDP에서는 호스트가 스트림 포트를 bind하고, 송신 주소가 `sensor_ip`인 datagram만 수신한다. `stream_transport`로 전체 기본값을 지정하고, `rdi_transport`, `shi_transport`, `spi_transport`로 스트림별 값을 덮어쓴다. 이 값은 센서에 설정된 송신 프로토콜(`GetNetworkConfig`)과 일치해야 한다. CSII는 인터페이스 v1.1.0 이후에서 UDP, v1.0.x에서 TCP를 사용한다. SDK는 센서의 인터페이스 세대로 CSII 전송 방식을 정하며, `csii_transport`로 이 선택을 덮어쓴다.
@@ -300,6 +303,7 @@ SDK는 인터페이스 v1.0.x(펌웨어 3.0.0~3.1.0), v1.1.0(펌웨어 3.1.1), v
 | CSII | UDP 30501 | UDP 30501 | TCP 30501 |
 | Config API | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
 | 펌웨어 업데이트 | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
+| PMOI 수신 (`feature/temp-pmoi` 전용) | FW 3.1.2 PMOI 시험 빌드: Discovery가 `objects_port`를 보고할 때 TCP 30512 | 송출하지 않음 | FW 3.1.0: Discovery가 `objects_port`를 보고할 때 |
 
 인터페이스 v1.2.0은 RDI 스캔 하나를 헤더 A, 묶음 메시지, 헤더 B로 나누어 송신한다(SOME/IP Interface Version 0x02, Event `0x8002`와 `0x8100`~`0x814B`, Event마다 별도 E2E Data ID). SDK는 E2E Counter를 기준으로 이 메시지를 스캔 하나의 `AfiRdiFrame`으로 조립한다(Interface Overview §3.2.3). 따라서 RDI 콜백은 모든 세대에서 같은 형식의 프레임을 받는다. 묶음이 빠진 스캔은 도착한 검출만으로 전달하며, `chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`가 그 상태를 표시한다. 헤더 메시지를 하나도 받지 못한 스캔은 폐기한다. payload 콜백은 모든 메시지를 `event_id`, `someip_interface_version`과 함께 받는다. Python 수신부는 `streams.RdiStreamDecoder`를 사용하며, 이 클래스는 스캔마다 `parse_rdi_frame`으로 해석하는 단일 메시지 형식 RDI payload를 반환한다.
 

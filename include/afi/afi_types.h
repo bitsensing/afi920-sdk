@@ -22,6 +22,7 @@
 #include "AFI920/bts_iso23150_shi.h"
 #include "AFI920/bts_iso23150_spi.h"
 #include "AFI920/bts_iso23150_csii.h"
+#include "AFI920/bts_iso23150_pmoi.h"
 
 namespace afi {
 
@@ -195,6 +196,67 @@ struct AfiStreamMeta {
     AfiInterfaceGeneration generation = AfiInterfaceGeneration::kUnknown;
 };
 
+/**
+ * @brief PMOI frame with SDK-owned object storage
+ *
+ * The `objects` pointer in `message` points into `objects_storage`. Copying or
+ * moving the frame safely rebinds the pointer to the destination frame's
+ * storage.
+ */
+struct AfiPmoiFrame {
+    bts_pmoi_message_t message{};         ///< Deserialized PMOI message
+    uint64_t           recv_timestamp_ns = 0; ///< Host receive timestamp (steady clock)
+    uint32_t           frame_seq = 0;     ///< SDK internal frame sequence number
+    std::vector<bts_pmoi_object_t> objects_storage; ///< Object storage
+
+    AfiPmoiFrame() = default;
+
+    AfiPmoiFrame(const AfiPmoiFrame& other)
+        : message(other.message),
+          recv_timestamp_ns(other.recv_timestamp_ns),
+          frame_seq(other.frame_seq),
+          objects_storage(other.objects_storage) {
+        RebindStorage();
+    }
+
+    AfiPmoiFrame& operator=(const AfiPmoiFrame& other) {
+        if (this != &other) {
+            message = other.message;
+            recv_timestamp_ns = other.recv_timestamp_ns;
+            frame_seq = other.frame_seq;
+            objects_storage = other.objects_storage;
+            RebindStorage();
+        }
+        return *this;
+    }
+
+    AfiPmoiFrame(AfiPmoiFrame&& other) noexcept
+        : message(other.message),
+          recv_timestamp_ns(other.recv_timestamp_ns),
+          frame_seq(other.frame_seq),
+          objects_storage(std::move(other.objects_storage)) {
+        RebindStorage();
+        other.RebindStorage();
+    }
+
+    AfiPmoiFrame& operator=(AfiPmoiFrame&& other) noexcept {
+        if (this != &other) {
+            message = other.message;
+            recv_timestamp_ns = other.recv_timestamp_ns;
+            frame_seq = other.frame_seq;
+            objects_storage = std::move(other.objects_storage);
+            RebindStorage();
+            other.RebindStorage();
+        }
+        return *this;
+    }
+
+    /// Rebind after directly modifying objects_storage.
+    void RebindStorage() noexcept {
+        message.objects = objects_storage.empty()
+            ? nullptr : objects_storage.data();
+    }
+};
 
 // --- Enums ---
 
@@ -322,6 +384,13 @@ struct AfiSensorInfo {
     std::string ptp_state;             ///< "INIT" / "SLAVE"
     int64_t     ptp_offset_ns = 0;
 
+    /// PMOI destination (Event 0x8005), reported by interface v1.0.x sensors
+    /// (FW 3.1.0) and the firmware 3.1.2 PMOI test build. has_objects is true only when the response
+    /// carries objects_port; enable PMOI reception (enable_pmoi) only then.
+    bool        has_objects = false;
+    uint16_t    objects_port = 0;
+    std::string objects_protocol;
+    std::string objects_ip;
 
     /// Interface version the radar implements ("1.2.0"); interface v1.2.0
     /// adds the key, so it is empty on earlier sensors.
@@ -424,6 +493,7 @@ enum class AfiStreamKind : uint8_t {
     kDetection = 0,    ///< RDI
     kHealth = 1,       ///< SHII
     kPerformance = 2,  ///< SPI
+    kObjects = 3,      ///< PMOI (no Config API destination)
 };
 
 /**

@@ -4,6 +4,25 @@ All notable changes to the AFI920 SDK will be documented in this file.
 
 ---
 
+## feature/temp-pmoi — PMOI test build of v2.2.0
+
+Test branch, not a release. The SDK is v2.2.0 with PMOI reception added.
+
+- **PMOI reception** — receives PMOI (Event `0x8005`, E2E Data ID
+  `0x60008005`, TCP 30512) from the PMOI test build of firmware 3.1.2 and
+  from firmware 3.1.0 sensors. Discovery reports the endpoint in
+  `AfiSensorInfo::has_objects`, `objects_port`, `objects_protocol` and
+  `objects_ip`. C++: `AfiSdkConfig::enable_pmoi`, `pmoi_port`,
+  `pmoi_transport` and `RegRecvCallback(const AfiPmoiFrame&)`; the payload
+  callback reports PMOI as `AfiStreamKind::kObjects`. Python:
+  `AfiSdkConfig.pmoi_port` and `streams.parse_pmoi_frame()`. An
+  unavailable PMOI endpoint disables only PMOI.
+- **Interface headers** — `AFI920/bts_iso23150_pmoi.h` is vendored and
+  installed; `BTS_SOMEIP_EVENT_PMOI` and `BTS_E2E_DATA_ID_PMOI` are kept.
+- **Tests** — `test_pmoi_parser`; `test_data_receive` takes `pmoi[=PORT]`.
+
+---
+
 ## v2.2.0 — Interface v1.2.0 and v1.1.0
 
 Release tracking the AFI920 interface v1.2.0 (sensor firmware v3.1.2) and
