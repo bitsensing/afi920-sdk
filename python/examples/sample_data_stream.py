@@ -1,5 +1,5 @@
 """
-Sample: Receive RDI/SHII/SPI data streams from AFI920 sensor
+Sample: Receive RDI/SHII/SPI/PMOI data streams from AFI920 sensor
 
 Supports TCP (default) and UDP transport modes.
 TCP: connects to sensor and reads SOME/IP framed messages.
@@ -14,6 +14,10 @@ The transport is the sensor's own stream setting (it changes only through
 the diagnostic access mode and a restart); the optional argument only
 states which one to expect.
 
+PMOI (tracked objects, Event 0x8005) is received when Discovery reports the
+sensor's PMOI endpoint (objects_port, objects_protocol). Interface v1.3.0
+sensors send it over TCP 30512 whatever the stream transport is.
+
 Usage:
     python sample_data_stream.py [sensor_ip] [duration_sec] [tcp|udp]
 
@@ -27,16 +31,17 @@ import threading
 import time
 from afi_sdk.someip import (
     SOMEIP_HEADER_FMT, SOMEIP_HEADER_SIZE, SERVICE_ID, PROTO_VER, IFACE_VER,
-    EVENT_RDI, EVENT_SHII, EVENT_SPI,
+    EVENT_RDI, EVENT_SHII, EVENT_SPI, EVENT_PMOI,
     MSG_TYPE_NOTIFICATION, MSG_TYPE_TP,
     DEFAULT_RDI_PORT, DEFAULT_SHII_PORT, DEFAULT_SPI_PORT,
 )
 from afi_sdk.streams import (
     E2E_HEADER_SIZE, E2E_DATA_ID_RDI, E2E_DATA_ID_SHII,
-    E2E_DATA_ID_SPI,
-    RDI_MAX_PAYLOAD_SIZE,
+    E2E_DATA_ID_SPI, E2E_DATA_ID_PMOI,
+    RDI_MAX_PAYLOAD_SIZE, PMOI_MAX_PAYLOAD_SIZE,
     SomeipTpReassembler, strip_e2e, RdiStreamDecoder,
     parse_rdi_frame, parse_rdi_detection,
+    parse_pmoi_frame, parse_pmoi_object,
 )
 
 
@@ -44,6 +49,7 @@ E2E_DATA_IDS = {
     EVENT_RDI: E2E_DATA_ID_RDI,
     EVENT_SHII: E2E_DATA_ID_SHII,
     EVENT_SPI: E2E_DATA_ID_SPI,
+    EVENT_PMOI: E2E_DATA_ID_PMOI,
 }
 
 
@@ -72,6 +78,7 @@ class StreamReceiver:
         self._thread = None
         tp_limits = {
             EVENT_RDI: E2E_HEADER_SIZE + RDI_MAX_PAYLOAD_SIZE,
+            EVENT_PMOI: E2E_HEADER_SIZE + PMOI_MAX_PAYLOAD_SIZE,
         }
         self._tp = (SomeipTpReassembler(tp_limits[event_id])
                     if event_id in tp_limits else None)
@@ -234,6 +241,22 @@ class StreamReceiver:
             self._recv_loop_udp()
 
 
+def find_pmoi_endpoint(sensor_ip: str):
+    """(port, protocol) of the sensor's PMOI endpoint, or None.
+
+    The radar reports objects_port only when it opened the PMOI endpoint.
+    """
+    try:
+        from afi_sdk import AfiSdk
+        for s in AfiSdk.discover(timeout_s=2.0):
+            if sensor_ip in (s.get("_source_ip"), s.get("ip_address")) \
+                    and "objects_port" in s:
+                return int(s["objects_port"]), s.get("objects_protocol", "tcp")
+    except Exception as e:
+        print(f"  Warning: Discovery failed ({e})")
+    return None
+
+
 def main():
     sensor_ip = sys.argv[1] if len(sys.argv) > 1 else "192.168.10.150"
     duration = int(sys.argv[2]) if len(sys.argv) > 2 else 10
@@ -269,11 +292,19 @@ def main():
         StreamReceiver("SHII", DEFAULT_SHII_PORT, EVENT_SHII, sensor_ip, transport),
         StreamReceiver("SPI",  DEFAULT_SPI_PORT,  EVENT_SPI,  sensor_ip, transport),
     ]
+    pmoi_endpoint = find_pmoi_endpoint(sensor_ip)
+    pmoi = None
+    if pmoi_endpoint:
+        pmoi_port, pmoi_protocol = pmoi_endpoint
+        pmoi = StreamReceiver("PMOI", pmoi_port, EVENT_PMOI, sensor_ip, pmoi_protocol)
+        receivers.append(pmoi)
+    else:
+        print("  PMOI: not reported by Discovery")
 
     # Start all receivers
     for r in receivers:
         r.start()
-        if transport == "tcp":
+        if r.transport == "tcp":
             print(f"  Connecting to {sensor_ip}:{r.port} ({r.name})")
         else:
             print(f"  Listening on UDP:{r.port} ({r.name})")
@@ -318,6 +349,24 @@ def main():
                           f"el={det['elevation']:.3f}rad "
                           f"vel={det['radial_velocity']:.2f}m/s "
                           f"rcs={det['rcs']:.1f}dBsm")
+
+    # Print first PMOI frame details
+    if pmoi and pmoi._first_frame:
+        hdr = parse_pmoi_frame(pmoi._first_frame)
+        if hdr:
+            print("\n--- First PMOI Frame ---")
+            print(f"  Objects:    {hdr['num_objects']} "
+                  f"(capability {hdr['objects_capability']})")
+            print(f"  Counter:    {hdr['message_counter']}")
+            print(f"  DQ:         {hdr['data_qualifier']}")
+            if hdr["num_objects"] > 0:
+                obj = parse_pmoi_object(pmoi._first_frame, hdr["object_start"], 0)
+                if obj:
+                    print(f"  Object #0: id={obj['object_id']} "
+                          f"x={obj['position_x']:.2f}m y={obj['position_y']:.2f}m "
+                          f"vx={obj['velocity_x']:.2f}m/s vy={obj['velocity_y']:.2f}m/s "
+                          f"yaw={obj['orientation_yaw']:.3f}rad "
+                          f"movement={obj['movement_status']}")
 
     total_packets = sum(r.packets for r in receivers)
     total_bytes = sum(r.bytes_recv for r in receivers)

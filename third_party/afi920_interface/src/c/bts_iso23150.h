@@ -53,15 +53,16 @@ typedef enum {
 #define BTS_SOMEIP_EVENT_RDI            (0x8002u)  /* RDI header A and header B (same Event ID) */
 #define BTS_SOMEIP_EVENT_SHII           (0x8003u)
 #define BTS_SOMEIP_EVENT_SPI            (0x8004u)
+#define BTS_SOMEIP_EVENT_PMOI           (0x8005u)  /* PMOI (TCP 30512) */
 #define BTS_SOMEIP_EVENT_SECURITY       (0x8008u)  /* Security Event, reserved, not transmitted */
 #define BTS_SOMEIP_EVENT_RDI_CHUNK_BASE (0x8100u)  /* RDI chunk k = base + k, k = 0..75 */
 
-/* Interface version. The ISO23150 Header InterfaceVersionID (RDI, SHII, SPI) and the
+/* Interface version. The ISO23150 Header InterfaceVersionID (RDI, SHII, SPI, PMOI) and the
  * Discovery and GetDeviceInfo `if_version` key carry it. Separate from the SOME/IP Interface Version below. */
 #define BTS_INTERFACE_VERSION_MAJOR     (1u)
-#define BTS_INTERFACE_VERSION_MINOR     (2u)
+#define BTS_INTERFACE_VERSION_MINOR     (3u)
 #define BTS_INTERFACE_VERSION_PATCH     (0u)
-#define BTS_INTERFACE_VERSION_STR       "1.2.0"
+#define BTS_INTERFACE_VERSION_STR       "1.3.0"
 
 /* Protocol constants */
 #define BTS_SOMEIP_PROTOCOL_VERSION     (0x01u)

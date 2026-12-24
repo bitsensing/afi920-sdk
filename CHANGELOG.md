@@ -4,6 +4,59 @@ All notable changes to the AFI920 SDK will be documented in this file.
 
 ---
 
+## v2.3.0 — Interface v1.3.0 and PMOI
+
+Release tracking the AFI920 interface v1.3.0 (sensor firmware 3.1.3, planned),
+which adds PMOI. Sensors on interface v1.2.0 (firmware v3.1.2), v1.1.0
+(firmware v3.1.1) and v1.0.x (firmware 3.0.0 to 3.1.0) are supported as in
+v2.2.0. Source compatible with v2.2.0.
+
+### Added
+
+- **PMOI reception** — receives PMOI (Potentially Moving Object Interface,
+  Event `0x8005`, E2E Data ID `0x60008005`), the tracked objects of the
+  radar, every 100 ms. Interface v1.3.0 sensors send it over TCP 30512 and
+  accept one connection; interface v1.0.x sensors (firmware 3.1.0) send it
+  on the reported `objects_port` and `objects_protocol`. Interface v1.1.0
+  and v1.2.0 sensors do not send PMOI.
+- **Discovery** — `AfiSensorInfo::has_objects`, `objects_port`,
+  `objects_protocol` and `objects_ip`. The radar reports the keys only when
+  it opened the PMOI endpoint on that boot; enable PMOI only then.
+- **C++ API** — `AfiSdkConfig::enable_pmoi`, `pmoi_port` (default 30512) and
+  `pmoi_transport` (default `"tcp"`, independent of `stream_transport`);
+  `RegRecvCallback(const AfiPmoiFrame&)` and
+  `RegRecvCallback(const AfiPmoiFrame&, const AfiStreamMeta&)`, the latter
+  with the E2E verdict and receive time and replacing the former when both
+  are registered. `AfiPmoiFrame` owns its objects like `AfiRdiFrame`. The
+  payload callback reports PMOI as `AfiStreamKind::kObjects`. An
+  unavailable PMOI endpoint is logged and disables only PMOI; `Init()`
+  still succeeds for the other streams.
+- **Python** — `AfiSdkConfig.pmoi_port`, `someip.EVENT_PMOI`,
+  `someip.DEFAULT_PMOI_PORT`, `streams.E2E_DATA_ID_PMOI`,
+  `streams.parse_pmoi_frame()` and `streams.parse_pmoi_object()`.
+- **Interface headers** — `AFI920/bts_iso23150_pmoi.h` is shipped and
+  installed; `BTS_SOMEIP_EVENT_PMOI` and `BTS_E2E_DATA_ID_PMOI` are defined.
+- **Examples** — `sample_data_stream` (C++ and Python) receives PMOI when
+  Discovery reports the endpoint.
+- **Tests** — `test_pmoi_parser`; `test_wire_payload` covers PMOI over TCP
+  and over UDP SOME/IP-TP; `test_discovery_parse` covers the `objects_*`
+  keys; `test_data_receive` takes `pmoi[=PORT]` (TCP) and `pmoiudp`.
+
+### Changed
+
+- **Struct layout** — the PMOI members follow the v2.2.0 members of
+  `AfiSdkConfig` and `AfiSensorInfo`, so aggregate initializers written for
+  v2.2.0 keep their meaning. Both structs grow; rebuild code compiled
+  against v2.2.0.
+- **Interface generation** — an interface v1.3.0 sensor reports
+  `AfiInterfaceGeneration::kV1_2` / `INTERFACE_GEN_V1_2`, which stands for
+  interface v1.2.0 and later.
+- **Port 30512** — interface v1.3.0 sensors keep TCP 30512 for PMOI and
+  answer `kInvalidParam` / `INVALID_PARAM` when `SetNetworkConfig` or
+  `SetStreamDestination` sets a port to 30512.
+
+---
+
 ## v2.2.0 — Interface v1.2.0 and v1.1.0
 
 Release tracking the AFI920 interface v1.2.0 (sensor firmware v3.1.2) and

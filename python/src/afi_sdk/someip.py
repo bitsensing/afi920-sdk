@@ -115,6 +115,7 @@ RDI_MAX_CHUNKS = 76
 IFACE_VER_RDI = 0x02      # SOME/IP Interface Version of v1.2.0 RDI messages
 EVENT_SHII     = 0x8003
 EVENT_SPI      = 0x8004
+EVENT_PMOI     = 0x8005   # Radar -> Host, TCP 30512 (interface v1.3.0)
 
 # ── Default Ports ──
 
@@ -123,6 +124,7 @@ DEFAULT_CSII_PORT      = 30501
 DEFAULT_RDI_PORT       = 30509
 DEFAULT_SHII_PORT      = 30510
 DEFAULT_SPI_PORT       = 30511
+DEFAULT_PMOI_PORT      = 30512
 DEFAULT_DISCOVERY_PORT = 30520
 
 # Safety limit for response payload size (matches C++ kMaxResponsePayload)
@@ -175,7 +177,7 @@ ERR_TOO_LARGE = -4   # request body above MAX_REQUEST_BODY; nothing was sent
 INTERFACE_GEN_UNKNOWN = 0
 INTERFACE_GEN_V1_0 = 1   # interface v1.0.x, firmware 3.0.0 to 3.1.0
 INTERFACE_GEN_V1_1 = 2   # interface v1.1.0, firmware 3.1.1
-INTERFACE_GEN_V1_2 = 3   # interface v1.2.x (if_version key)
+INTERFACE_GEN_V1_2 = 3   # interface v1.2.0 and later (if_version key)
 
 
 def generation_from_if_version(if_version: str) -> int:

@@ -72,7 +72,6 @@ struct AfiSdkConfig {
     // Later additions are appended to preserve the order and offsets of the
     // original public members for existing aggregate-style callers.
 
-
     /// Optional per-stream transport overrides (empty = stream_transport)
     std::string rdi_transport;
     std::string shi_transport;
@@ -83,6 +82,21 @@ struct AfiSdkConfig {
     /// forces one. The generation is unknown only while the Config API is
     /// off and no stream frame has arrived.
     std::string csii_transport;
+
+    /// Enable PMOI (Potentially Moving Object Interface, Event 0x8005)
+    /// reception. Set it only when Discovery reports the endpoint
+    /// (AfiSensorInfo::has_objects) and take pmoi_port from objects_port.
+    /// An unavailable PMOI endpoint is logged and disables only PMOI; Init()
+    /// still succeeds for the other streams.
+    bool enable_pmoi = false;
+
+    /// PMOI port (Discovery objects_port; the radar listens on TCP 30512)
+    uint16_t pmoi_port = 30512;
+
+    /// PMOI transport (Discovery objects_protocol). Interface v1.3.0 sensors
+    /// send PMOI over TCP whatever stream_transport says; "udp" receives
+    /// interface v1.0.x sensors (FW 3.1.0) that report objects_protocol "udp".
+    std::string pmoi_transport = "tcp";
 };
 
 } // namespace afi

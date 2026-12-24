@@ -1,6 +1,6 @@
 # AFI920 Python SDK
 
-Python SDK for bitsensing AFI920 4D Imaging Radar (interface v1.2.0; interface v1.1.0 and v1.0.x sensors are supported as described in the SDK guide).
+Python SDK for bitsensing AFI920 4D Imaging Radar (interface v1.3.0; interface v1.2.0, v1.1.0 and v1.0.x sensors are supported as described in the SDK guide).
 Python 3.8+, standard library only.
 
 ## Installation
@@ -108,8 +108,10 @@ else:
 ## Data Streams
 
 Data stream parsing helpers (20B E2E header with CRC-32, bounded SOME/IP-TP, and
-ISO 23150 RDI/SHII/SPI) live in `afi_sdk.streams`. `parse_shi()` and `parse_spi()`
-return the whole ISO23150 Header, including `data_qualifier`. See
+ISO 23150 RDI/SHII/SPI/PMOI) live in `afi_sdk.streams`. `parse_shi()` and `parse_spi()`
+return the whole ISO23150 Header, including `data_qualifier`. PMOI (tracked objects,
+interface v1.3.0) arrives on TCP 30512 when Discovery reports `objects_port`;
+`parse_pmoi_frame()` and `parse_pmoi_object()` read it. See
 `examples/sample_data_stream.py`.
 
 ## Examples
@@ -118,7 +120,7 @@ return the whole ISO23150 Header, including `data_qualifier`. See
 |------|-------------|
 | `examples/sample_discovery.py` | Discover sensors on the network via UDP broadcast |
 | `examples/sample_pointcloud.py` | Receive RDI point cloud data with detection details. When the sensor's stored detection protocol differs from the transport argument (default `tcp`), it stores the argument (Diagnostic mode, NVM) and restarts the sensor |
-| `examples/sample_data_stream.py` | Receive RDI/SHII/SPI data streams simultaneously |
+| `examples/sample_data_stream.py` | Receive RDI/SHII/SPI data streams simultaneously, and PMOI when Discovery reports the endpoint |
 | `examples/sample_config.py` | Read all sensor configuration categories and write values back |
 | `examples/sample_multi_sensor.py` | Multi-sensor setup with per-sensor port assignment |
 | `examples/set_yaw_90.py` | Write the mounting yaw in the diagnostic mode and restart to apply |

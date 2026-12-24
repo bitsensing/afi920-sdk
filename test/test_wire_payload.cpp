@@ -277,6 +277,54 @@ TEST(tp_reassembly_preserves_rdi_payload) {
     PASS("tp_reassembly_preserves_rdi_payload");
 }
 
+TEST(tp_reassembly_preserves_pmoi_payload) {
+    AfiSdkConfig config;
+    config.sensor_ip = "127.0.0.1";  // loopback senders
+    config.enable_config_api = false;
+    config.enable_rdi = false;
+    config.enable_shi = false;
+    config.enable_spi = false;
+    config.enable_pmoi = true;
+    config.pmoi_transport = "udp";
+    config.pmoi_port = test_port(11);
+    config.validate_e2e = true;
+    config.e2e_strict = true;
+
+    // The payload intentionally exceeds the compiled typed-schema maximum.
+    const auto pmoi_payload = make_future_protected_payload(
+        BTS_E2E_DATA_ID_PMOI, 102, BTS_PMOI_MAX_PAYLOAD_SIZE + 64u,
+        2222222222222ull, 502);
+    AfiWirePayloadFrame captured;
+    std::atomic<bool> received{false};
+    std::atomic<uint32_t> typed_pmoi{0};
+
+    AfiSdk sdk;
+    sdk.RegWirePayloadCallback([&](const AfiWirePayloadFrame& frame) {
+        if (frame.stream == AfiStreamKind::kObjects) {
+            captured = frame;
+            received.store(true);
+        }
+    });
+    sdk.RegRecvCallback([&](const AfiPmoiFrame&) { typed_pmoi.fetch_add(1); });
+
+    CHECK(sdk.Init(config) == kOk);
+    CHECK(sdk.Start() == kOk);
+    CHECK(send_tp_payload(config.pmoi_port, kEventPmoi, 72, pmoi_payload));
+    for (int i = 0; i < 200 && !received.load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(sdk.Stop() == kOk);
+
+    CHECK(received.load());
+    CHECK(typed_pmoi.load() == 0);
+    CHECK(captured.payload == pmoi_payload);
+    CHECK(captured.sensor_timestamp_ns == 2222222222222ull);
+    CHECK(captured.message_counter == 502);
+    CHECK(captured.e2e_counter == 102);
+    CHECK(captured.e2e_valid);
+    PASS("tp_reassembly_preserves_pmoi_payload");
+}
+
 TEST(e2e_failure_is_reported_not_dropped) {
     AfiSdkConfig config;
     config.sensor_ip = "127.0.0.1";  // loopback senders
@@ -696,6 +744,155 @@ TEST(udp_streams_drop_other_sources) {
     CHECK(wire.load() == 0);
     PASS("udp_streams_drop_other_sources");
 }
+
+TEST(unavailable_pmoi_does_not_fail_init) {
+    // Interface v1.1.0 and v1.2.0 sensors do not serve PMOI. A refused PMOI
+    // TCP connect must not block the other streams.
+    AfiSdkConfig config;
+    config.sensor_ip = "127.0.0.1";
+    config.enable_config_api = false;
+    config.enable_rdi = false;
+    config.enable_shi = true;
+    config.enable_spi = false;
+    config.enable_pmoi = true;
+    config.shi_transport = "udp";
+    config.pmoi_transport = "tcp";
+    config.shi_port = test_port(40);
+    config.pmoi_port = test_port(41);  // nothing listens here
+    config.connect_timeout_ms = 500;
+
+    std::atomic<bool> received{false};
+    AfiSdk sdk;
+    sdk.RegWirePayloadCallback([&](const AfiWirePayloadFrame& f) {
+        if (f.stream == AfiStreamKind::kHealth) received.store(true);
+    });
+    CHECK(sdk.Init(config) == kOk);
+    CHECK(sdk.Start() == kOk);
+
+    const auto frame = make_future_shi_frame();
+    socket_t sender = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in dst{};
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(config.shi_port);
+    dst.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ::sendto(sender, reinterpret_cast<const char*>(frame.data()),
+             static_cast<int>(frame.size()), 0,
+             reinterpret_cast<sockaddr*>(&dst), sizeof(dst));
+    platform_close_socket(sender);
+    for (int i = 0; i < 100 && !received.load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(sdk.Stop() == kOk);
+    CHECK(received.load());
+    PASS("unavailable_pmoi_does_not_fail_init");
+}
+
+// Interface v1.3.0 PMOI message: ISO23150 Header, PMOI list header and one
+// object (pmoi.ksy), 30 + 116 bytes, all little-endian.
+static std::vector<uint8_t> make_pmoi_iso(uint32_t message_counter, uint8_t object_id) {
+    std::vector<uint8_t> iso = iso_header(0x02, message_counter);
+    iso[1] = 3;  // InterfaceVersionID 1.3.0
+    // MotionType 0, RecognisedPMOCapability 30, RecognisedPMOStatus 0, 1 object
+    const uint8_t list[] = {0, 30, 0, 0, 1, 0};
+    iso.insert(iso.end(), list, list + sizeof(list));
+    std::vector<uint8_t> object(116, 0);
+    const float existence = 100.0f;
+    uint32_t bits = 0;
+    std::memcpy(&bits, &existence, sizeof(bits));
+    for (int i = 0; i < 4; ++i) object[i] = static_cast<uint8_t>(bits >> (8 * i));
+    object[4] = object_id;
+    iso.insert(iso.end(), object.begin(), object.end());
+    return iso;
+}
+
+TEST(pmoi_over_tcp_reaches_the_meta_callback) {
+    // The radar serves PMOI on TCP while RDI/SHII/SPI may be UDP: the
+    // pmoi_transport default keeps PMOI on TCP whatever stream_transport says.
+    PlatformSocketInit sockets;
+    const uint16_t port = test_port(64);
+    socket_t listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(listener != kInvalidSocket);
+    int reuse = 1;
+    ::setsockopt(listener, SOL_SOCKET, SO_REUSEADDR,
+                 reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(::bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    CHECK(::listen(listener, 1) == 0);
+
+    std::vector<uint8_t> stream;
+    for (uint32_t slot = 1; slot <= 2; ++slot) {
+        const auto frame = make_stream_frame(0x60008005u, BTS_E2E_DATA_ID_PMOI, slot,
+                                             make_pmoi_iso(100 + slot, 7), false);
+        stream.insert(stream.end(), frame.begin(), frame.end());
+    }
+    std::atomic<bool> release{false};
+    std::thread server([&] {
+        socket_t peer = ::accept(listener, nullptr, nullptr);
+        if (peer == kInvalidSocket) return;
+        ::send(peer, reinterpret_cast<const char*>(stream.data()),
+               static_cast<int>(stream.size()), 0);
+        for (int i = 0; i < 300 && !release.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        platform_close_socket(peer);
+    });
+
+    AfiSdkConfig config;
+    config.sensor_ip = "127.0.0.1";
+    config.enable_config_api = false;
+    config.enable_rdi = false;
+    config.enable_shi = false;
+    config.enable_spi = false;
+    config.stream_transport = "udp";
+    config.enable_pmoi = true;
+    config.pmoi_port = port;
+    config.connect_timeout_ms = 1000;
+    CHECK(config.pmoi_transport == "tcp");
+
+    std::mutex mu;
+    std::vector<std::pair<AfiPmoiFrame, AfiStreamMeta>> seen;
+    std::atomic<int> plain{0};
+    AfiSdk sdk;
+    sdk.RegRecvCallback([&](const AfiPmoiFrame&) { plain.fetch_add(1); });
+    sdk.RegRecvCallback([&](const AfiPmoiFrame& f, const AfiStreamMeta& m) {
+        std::lock_guard<std::mutex> lock(mu);
+        seen.emplace_back(f, m);
+    });
+    CHECK(sdk.Init(config) == kOk);
+    CHECK(sdk.Start() == kOk);
+    for (int i = 0; i < 200; ++i) {
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            if (seen.size() >= 2) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(sdk.Stop() == kOk);
+    release.store(true);
+    server.join();
+    platform_close_socket(listener);
+
+    std::lock_guard<std::mutex> lock(mu);
+    CHECK(plain.load() == 0);
+    CHECK(seen.size() == 2);
+    const AfiPmoiFrame& frame = seen[0].first;
+    const AfiStreamMeta& meta = seen[0].second;
+    CHECK(frame.message.message_counter == 101);
+    CHECK(frame.message.recognised_pmo_capability == 30);
+    CHECK(frame.message.num_pmo == 1);
+    CHECK(frame.message.objects == frame.objects_storage.data());
+    CHECK(frame.message.objects[0].object_id == 7);
+    CHECK(frame.message.objects[0].existence_probability == 100.0f);
+    CHECK(meta.e2e_checked && meta.e2e_valid && meta.e2e_counter == 1);
+    CHECK(meta.generation == AfiInterfaceGeneration::kV1_2);
+    CHECK(meta.recv_timestamp_ns == frame.recv_timestamp_ns && meta.recv_timestamp_ns != 0);
+    CHECK(seen[1].second.e2e_counter == 2 && seen[1].first.message.message_counter == 102);
+    PASS("pmoi_over_tcp_reaches_the_meta_callback");
+}
+
 
 
 TEST(stop_returns_while_a_tcp_sensor_sends_nothing) {

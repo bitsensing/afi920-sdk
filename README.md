@@ -7,9 +7,9 @@
 ![License](https://img.shields.io/badge/license-BSD--3--Clause-green)
 
 C++ and Python SDK for the bitsensing **AFI920 4D Imaging Radar**.  
-Covers sensor discovery, RDI/SHII/SPI data reception, CSII vehicle input, the Config API with its access modes, and firmware update.
+Covers sensor discovery, RDI/SHII/SPI/PMOI data reception, CSII vehicle input, the Config API with its access modes, and firmware update.
 
-> **Version 2.2.0**: tracks AFI920 interface v1.2.0 (firmware v3.1.2) and receives data from interface v1.1.0 (firmware v3.1.1) and v1.0.x sensors (firmware 3.0.0 to 3.1.0). See [CHANGELOG.md](CHANGELOG.md).
+> **Version 2.3.0**: tracks AFI920 interface v1.3.0 (firmware 3.1.3, planned), which adds PMOI (tracked objects), and receives data from interface v1.2.0 (firmware v3.1.2), v1.1.0 (firmware v3.1.1) and v1.0.x sensors (firmware 3.0.0 to 3.1.0). See [CHANGELOG.md](CHANGELOG.md).
 
 > **bitsensing**: [bitsensing.com](https://bitsensing.com)
 
@@ -20,8 +20,8 @@ Covers sensor discovery, RDI/SHII/SPI data reception, CSII vehicle input, the Co
 - Public C++ and Python SDK repository for AFI920 customer integration.
 - This README covers quick-start workflows for sensor discovery, data reception, sensor configuration, and firmware update.
 - Product manuals, interface specifications, and detailed installation/operation guides are provided separately.
-- Sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0) are supported for data only. Interface v1.2.0 sensors are supported, RDI header/chunk messages included. See [Firmware Compatibility](#firmware-compatibility).
-- The protocol interface headers under `third_party/afi920_interface/src/c` are vendored from interface v1.2.0.
+- Sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0) are supported for data only. Interface v1.2.0 and later sensors are supported, RDI header/chunk messages included, and interface v1.3.0 sensors also send PMOI. See [Firmware Compatibility](#firmware-compatibility).
+- The protocol interface headers under `third_party/afi920_interface/src/c` are vendored from interface v1.3.0.
 
 ---
 
@@ -131,7 +131,7 @@ SW Version: 3.1.1
 ## Features
 
 - **Discovery**: Find AFI920 sensors on the network via UDP broadcast. Responses are collected for one timeout window and deduplicated by source IP and serial number.
-- **Data Streaming**: Receive RDI (Point Cloud), SHII (Health), and SPI (Performance) in real time over TCP or UDP (C++). The Python SDK provides the matching parsing helpers in `afi_sdk.streams`.
+- **Data Streaming**: Receive RDI (Point Cloud), SHII (Health), and SPI (Performance) in real time over TCP or UDP, and PMOI (tracked objects) over TCP (C++). The Python SDK provides the matching parsing helpers in `afi_sdk.streams`.
 - **Vehicle Input (CSII)**: Send vehicle dynamics (speed, yaw rate, gear, ...) to the sensor over UDP (interface v1.1.0 and later) or TCP (v1.0.x).
 - **E2E Protection**: 20-byte E2E header (IEEE 802.3 CRC-32 over the body) on every data stream message and every Config API request and response. The verdict is delivered with each frame.
 - **Config API**: Read and write sensor configuration over TCP via SOME/IP + JSON, including the access mode API (`GetMode`, `SetMode`, `EnterMode`).
@@ -263,7 +263,7 @@ pip install -e .
 Verify installation:
 ```bash
 python -c "import afi_sdk; print(afi_sdk.__version__)"
-# Output: 2.2.0
+# Output: 2.3.0
 ```
 
 ---
@@ -277,35 +277,37 @@ python -c "import afi_sdk; print(afi_sdk.__version__)"
 | 30500 | TCP | Host ↔ Sensor | (none) | Config API (SOME/IP + JSON/raw chunk, Method IDs `0x0010`–`0x00E1`) |
 | 30501 | UDP (v1.1.0 and later), TCP (v1.0.x) | Host → Sensor | `0x8001` | CSII (Vehicle Input) |
 | 30509 | TCP/UDP | Sensor → Host | `0x8002` | RDI (Radar Detections / Point Cloud) |
-| 30509 | TCP/UDP | Sensor → Host | `0x8100`–`0x814B` | RDI chunk k = 0 to 75 (interface v1.2.0) |
+| 30509 | TCP/UDP | Sensor → Host | `0x8100`–`0x814B` | RDI chunk k = 0 to 75 (interface v1.2.0 and later) |
 | 30510 | TCP/UDP | Sensor → Host | `0x8003` | SHII (Sensor Health Information) |
 | 30511 | TCP/UDP | Sensor → Host | `0x8004` | SPI (Sensor Performance Information) |
+| 30512 | TCP | Sensor → Host | `0x8005` | PMOI (Potentially Moving Object Interface, interface v1.3.0; fixed port, one connection) |
 | 30520 | UDP | Host ↔ Sensor | (none) | Discovery (Broadcast) |
 
-> **Note:** The default data stream transport is TCP: the host connects to the sensor at the stream port. Over UDP the host binds the stream port and accepts only datagrams whose source is `sensor_ip`. Set `stream_transport` globally, or use `rdi_transport`, `shi_transport`, and `spi_transport` as per-stream overrides; the value must match the protocol the sensor is configured to send (`GetNetworkConfig`). CSII uses UDP on interface v1.1.0 and later, TCP on v1.0.x. The SDK picks the CSII transport from the sensor's interface generation, and `csii_transport` overrides it.
+> **Note:** The default data stream transport is TCP: the host connects to the sensor at the stream port. Over UDP the host binds the stream port and accepts only datagrams whose source is `sensor_ip`. Set `stream_transport` globally, or use `rdi_transport`, `shi_transport`, and `spi_transport` as per-stream overrides; the value must match the protocol the sensor is configured to send (`GetNetworkConfig`). CSII uses UDP on interface v1.1.0 and later, TCP on v1.0.x. The SDK picks the CSII transport from the sensor's interface generation, and `csii_transport` overrides it. PMOI stays on TCP 30512 whatever `stream_transport` says (`pmoi_transport`, default `"tcp"`). The port is fixed: an interface v1.3.0 radar answers `INVALID_PARAM` when `SetNetworkConfig` or `SetStreamDestination` sets any port to 30512.
 
-> **E2E Protection:** Every RDI/SHII/SPI/CSII message and every Config API request and response carries a 20-byte E2E header (CRC high 0, CRC-32, Length, Counter, Data ID; big-endian). The CRC covers the body only, and a zero CRC field never passes. The interface leaves the disposition of a failed check to the host (Interface Overview §3.2.5). By default the SDK logs a warning and delivers the frame with its verdict in `e2e_counter`, `e2e_checked`, and `e2e_valid` (`AfiRdiFrame`, `AfiStreamMeta`, `AfiWirePayloadFrame`). `validate_e2e` turns the data stream check on or off, and `e2e_strict = true` drops failing frames instead. A Config API response that fails the check is still returned, and `GetLastSensorResult().e2e_ok` holds its verdict. A sensor on interface v1.0.x puts a CRC-64/XZ over Length, Counter, Data ID and the body in the first 8 bytes. The SDK accepts it on receive and reports the sender in `generation`.
+> **E2E Protection:** Every RDI/SHII/SPI/PMOI/CSII message and every Config API request and response carries a 20-byte E2E header (CRC high 0, CRC-32, Length, Counter, Data ID; big-endian). The CRC covers the body only, and a zero CRC field never passes. The interface leaves the disposition of a failed check to the host (Interface Overview §3.2.5). By default the SDK logs a warning and delivers the frame with its verdict in `e2e_counter`, `e2e_checked`, and `e2e_valid` (`AfiRdiFrame`, `AfiStreamMeta`, `AfiWirePayloadFrame`). `validate_e2e` turns the data stream check on or off, and `e2e_strict = true` drops failing frames instead. A Config API response that fails the check is still returned, and `GetLastSensorResult().e2e_ok` holds its verdict. A sensor on interface v1.0.x puts a CRC-64/XZ over Length, Counter, Data ID and the body in the first 8 bytes. The SDK accepts it on receive and reports the sender in `generation`.
 
 ---
 
 ## Firmware Compatibility
 
-The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1) and v1.2.0 (firmware 3.1.2). The Config API and the firmware update are interface v1.1.0 and later.
+The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware 3.1.3). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
 
-| Function | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
-|----------|------------------|-----------------------------|--------------------------------------|
-| Discovery | Supported (`if_version`) | Supported | Supported |
-| RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |
-| SHII, SPI reception | Supported | Supported | Supported (E2E CRC-64/XZ accepted) |
-| CSII | UDP 30501 | UDP 30501 | TCP 30501 |
-| Config API | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
-| Firmware update | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
+| Function | Interface v1.3.0 (FW 3.1.3) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
+|----------|---------------------------------|------------------|-----------------------------|--------------------------------------|
+| Discovery | Supported (`if_version`, `objects_*`) | Supported (`if_version`) | Supported | Supported |
+| RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |
+| SHII, SPI reception | Supported | Supported | Supported | Supported (E2E CRC-64/XZ accepted) |
+| PMOI reception | TCP 30512 when Discovery reports `objects_port` | Not sent | Not sent | FW 3.1.0: when Discovery reports `objects_port` |
+| CSII | UDP 30501 | UDP 30501 | UDP 30501 | TCP 30501 |
+| Config API | Supported | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
+| Firmware update | Supported | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
 
-Interface v1.2.0 sends one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
+Interface v1.2.0 and later send one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
 
-The SDK learns the generation from a read-only GetDeviceInfo request at the start of each Config API connection; the `if_version` key in its answer marks v1.2.0 and later. With the Config API off, it learns it from the stream frames that pass the E2E check. `GetInterfaceGeneration()` (C++) and `interface_generation` (Python) report it. Discovery reports it per sensor in `AfiSensorInfo::generation` and the Python `_interface_generation` key. On a v1.0.x sensor the SDK closes the Config API connection after that request and returns every later Config API call without sending it. A v1.0.x sensor runs some v1.1.0 requests, such as Restart and ResetAllSettings, even though it cannot parse them.
+The SDK learns the generation from a read-only GetDeviceInfo request at the start of each Config API connection; the `if_version` key in its answer marks v1.2.0 and later, which the SDK reports as `kV1_2` (an interface v1.3.0 sensor included). With the Config API off, it learns it from the stream frames that pass the E2E check. `GetInterfaceGeneration()` (C++) and `interface_generation` (Python) report it. Discovery reports it per sensor in `AfiSensorInfo::generation` and the Python `_interface_generation` key. On a v1.0.x sensor the SDK closes the Config API connection after that request and returns every later Config API call without sending it. A v1.0.x sensor runs some v1.1.0 requests, such as Restart and ResetAllSettings, even though it cannot parse them.
 
-The stream layouts of v1.0.x and v1.1.0 are the same. The SDK passes every value through unchanged, and the fields below mean different things on v1.0.x. The ISO23150 Header interface version of the payload (`1.0.0`, `1.1.0` or `1.2.0`) tells the generations apart.
+The stream layouts of v1.0.x and v1.1.0 are the same. The SDK passes every value through unchanged, and the fields below mean different things on v1.0.x. The ISO23150 Header interface version of the payload (`1.0.0`, `1.1.0`, `1.2.0` or `1.3.0`) tells the generations apart.
 
 | Field | Interface v1.0.x | Interface v1.1.0 |
 |-------|------------------|------------------|
@@ -318,7 +320,7 @@ The stream layouts of v1.0.x and v1.1.0 are the same. The SDK passes every value
 | SHII input signal statuses | 1 entry | 4 entries |
 | E2E Counter | Per stream, from 1 on each TCP connection | Send slot shared by RDI, SHII and SPI |
 
-On interface v1.2.0 the RDI ambiguity domain is computed per frame (`radial_velocity_begin` −17.21 to −12.05 m/s, `radial_velocity_end` 12.05 to 17.21 m/s, ±17.21 m/s before the first computed frame). `relative_velocity_radial` is the resolved velocity and can lie outside that domain. `existence_probability` is 1 to 100: 90 to 100 real, 70 to 89 suspected ghost, 50 to 69 likely ghost, 1 to 49 ghost. 98, 97, 95 and 93 mark range, angle, range and angle, and velocity shape-estimation points.
+On interface v1.2.0 and later the RDI ambiguity domain is computed per frame (`radial_velocity_begin` −17.21 to −12.05 m/s, `radial_velocity_end` 12.05 to 17.21 m/s, ±17.21 m/s before the first computed frame). `relative_velocity_radial` is the resolved velocity and can lie outside that domain. `existence_probability` is 1 to 100: 90 to 100 real, 70 to 89 suspected ghost, 50 to 69 likely ghost, 1 to 49 ghost. 98, 97, 95 and 93 mark range, angle, range and angle, and velocity shape-estimation points.
 
 ---
 
@@ -376,7 +378,7 @@ elif sdk.set_range_mode(RangeMode.LONG_RANGE) == OK:
 
 ### Firmware Update
 
-The firmware update chain runs in the programming access mode, which halts RDI/SHII/SPI until the radar reboots.
+The firmware update chain runs in the programming access mode, which halts RDI/SHII/SPI/PMOI until the radar reboots.
 
 | `update_type` | Components | Written to |
 |---------------|------------|------------|
@@ -416,7 +418,7 @@ The Python SDK uses the same numeric values (`OK`, `NOT_INITIALIZED`, `CONNECT_F
 |---------|-------------|
 | `sample_discovery` | Discover sensors on the network |
 | `sample_pointcloud` | Receive RDI point cloud data |
-| `sample_data_stream` | Receive RDI/SHII/SPI data simultaneously |
+| `sample_data_stream` | Receive RDI/SHII/SPI data simultaneously, and PMOI when Discovery reports the endpoint |
 | `sample_config` | Read sensor configuration |
 | `sample_multi_sensor` | Receive data from multiple sensors |
 | `set_stream_destination` | Point the RDI/SHII/SPI streams at a host and restart to apply |
@@ -430,7 +432,7 @@ Source code: [examples/cpp/](examples/cpp/)
 |---------|-------------|
 | `sample_discovery.py` | Discover sensors on the network |
 | `sample_pointcloud.py` | Receive RDI point cloud data. When the sensor's stored detection protocol differs from the transport argument (default `tcp`), it stores the argument (Diagnostic mode, NVM) and restarts the sensor |
-| `sample_data_stream.py` | Receive RDI/SHII/SPI data simultaneously |
+| `sample_data_stream.py` | Receive RDI/SHII/SPI data simultaneously, and PMOI when Discovery reports the endpoint |
 | `sample_config.py` | Read sensor configuration; with `--write` also write the values back |
 | `sample_multi_sensor.py` | Configure data ports on multiple sensors |
 | `set_yaw_90.py` | Write the mounting yaw and restart to apply |
@@ -454,7 +456,7 @@ Over TCP (the default) each instance connects to its own sensor's IP, so every s
 | Sensor 3 | 30709 | 30710 | 30711 |
 | Sensor 4 | 30809 | 30810 | 30811 |
 
-Write each sensor's destination with `SetStreamDestination` or `SetNetworkConfig` in the diagnostic access mode, restart the sensor, and set the same ports (`rdi_port`, `shi_port`, `spi_port`) in that instance's `AfiSdkConfig`.
+Write each sensor's destination with `SetStreamDestination` or `SetNetworkConfig` in the diagnostic access mode, restart the sensor, and set the same ports (`rdi_port`, `shi_port`, `spi_port`) in that instance's `AfiSdkConfig`. PMOI is a TCP connection to each sensor's IP, so every sensor keeps port 30512.
 
 For complete multi-sensor examples, see [`sample_multi_sensor.cpp`](examples/cpp/sample_multi_sensor.cpp) and [`sample_multi_sensor.py`](python/examples/sample_multi_sensor.py).
 
@@ -486,9 +488,11 @@ Run with a live sensor from the build directory. With a Visual Studio generator 
 ./test/test_discovery
 ./test/test_config_api 192.168.10.150
 ./test/test_data_receive 192.168.10.150 60
+./test/test_data_receive 192.168.10.150 60 tcp pmoi
 python ../test/test_live_conformance.py 192.168.10.150 --duration 30
 ```
 
+- `test_data_receive` checks RDI, SHII and SPI; with `pmoi` it also requires PMOI frames that pass the E2E check (interface v1.3.0, TCP). `pmoiudp` receives PMOI over UDP from an interface v1.0.x sensor that reports `objects_protocol` `"udp"`.
 - `test_config_api` sends GET requests only. With `--write` it enters the diagnostic access mode and writes the same values back; every write is stored in NVM, and the radar stays in the diagnostic mode until it reboots.
 - `test_live_conformance.py` is read-only: it sends no SET, Restart, firmware, or access mode request. `--skip-csii` skips the CSII section. Exit code 0 means every check passed on every sensor.
 
@@ -516,11 +520,13 @@ Wire-format data is represented via ISO 23150 C structures under `third_party/af
 
 | Structure | Description |
 |-----------|-------------|
-| `AfiRdiFrame` | RDI frame passed through SDK callbacks, with the E2E verdict (`e2e_counter`, `e2e_checked`, `e2e_valid`), the sender's `generation` and, for interface v1.2.0, the chunk counts (`chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`) |
+| `AfiRdiFrame` | RDI frame passed through SDK callbacks, with the E2E verdict (`e2e_counter`, `e2e_checked`, `e2e_valid`), the sender's `generation` and, for interface v1.2.0 and later, the chunk counts (`chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`) |
 | `bts_rdi_detection_t` | Individual detection (51 bytes) with position, velocity, and measurement errors |
 | `bts_shi_message_t` | Sensor health information (variable length) |
 | `bts_spi_message_t` | Sensor performance information |
-| `AfiStreamMeta` | Receive time and E2E verdict passed to the SHII/SPI callback overloads |
+| `AfiPmoiFrame` | PMOI frame (`bts_pmoi_message_t` with SDK-owned object storage) passed through SDK callbacks |
+| `bts_pmoi_object_t` | Tracked object (116 bytes): position, orientation, bounding box, velocity, movement status, RCS |
+| `AfiStreamMeta` | Receive time and E2E verdict passed to the SHII/SPI/PMOI callback overloads |
 | `AfiWirePayloadFrame` | Reassembled stream payload delivered before typed parsing |
 | `AfiVehicleInput` | Vehicle dynamics sent to the sensor via `SendVehicleInput` (CSII); `sensor_id` defaults to 1 |
 | `AfiModeStatus` | Access mode, time in the mode, and whether the data streams are halted |
@@ -541,9 +547,9 @@ Wire-format data is represented via ISO 23150 C structures under `third_party/af
 | `object_id_reference` | `uint16_t` | Associated object ID (reserved) |
 | `position_*_error`, `relative_velocity_radial_error` | `float` | Measurement errors (range/azimuth/elevation/velocity) |
 
-Interface v1.2.0 (firmware v3.1.2) sends one scan as a header message and chunk messages of up to 27 detections, each message in one datagram, at most 2048 detections per scan. Interface v1.1.0 and v1.0.x send one message per scan (36-byte header + 51 bytes per detection) of up to **8192 detections**; firmware v3.1.1 sends at most 2048. Over UDP such a message is segmented with SOME/IP-TP and reassembled automatically. TCP carries one complete SOME/IP frame.
+Interface v1.2.0 and later send one scan as a header message and chunk messages of up to 27 detections, each message in one datagram, at most 2048 detections per scan. Interface v1.1.0 and v1.0.x send one message per scan (36-byte header + 51 bytes per detection) of up to **8192 detections**; firmware v3.1.1 sends at most 2048. Over UDP such a message is segmented with SOME/IP-TP and reassembled automatically. TCP carries one complete SOME/IP frame.
 
-> **Important:** A callback's frame reference is valid only during the callback. Copying the whole `AfiRdiFrame` is safe: the copy owns its vector and rebinds the C payload pointer. If you directly resize or replace the public storage vector, call `RebindStorage()` afterward.
+> **Important:** A callback's frame reference is valid only during the callback. Copying the whole `AfiRdiFrame` or `AfiPmoiFrame` is safe: the copy owns its vector and rebinds the C payload pointer. If you directly resize or replace the public storage vector, call `RebindStorage()` afterward.
 
 For the full list of structures and response types, see [docs/api_reference.md](docs/api_reference.md) and the headers in [third_party/afi920_interface/src/c](third_party/afi920_interface/src/c).
 
@@ -555,7 +561,7 @@ For the full list of structures and response types, see [docs/api_reference.md](
 AfiSdk
   ├── Discovery
   ├── Config API Client (E2E request/response, reconnect on demand)
-  ├── Data Stream Receivers (RDI / SHII / SPI)
+  ├── Data Stream Receivers (RDI / SHII / SPI / PMOI)
   │     ├── E2E Validation (length / Data ID / CRC-32, verdict delivered with the frame)
   │     └── Bounded SOME/IP-TP Reassembly (UDP)
   ├── CSII Vehicle Input Sender (Host → Radar, UDP or TCP by generation)
@@ -581,7 +587,7 @@ AfiSdk
 | A config SET returns `kSessionRequired` | The radar is not in the diagnostic access mode | Call `EnterMode(kDiagnostic)` before the SET |
 | `SetMode` or `EnterMode` returns `kAccessDenied` | Re-entry, a reverse step, or the radar is in the programming mode | Restart the radar to return to the normal mode |
 | A SET succeeded but the behavior did not change | Settings take effect after a restart | Call `Restart()`, then `ReconnectConfigApi()` |
-| Data streams stopped after entering the programming mode | The programming mode halts RDI/SHII/SPI | Restart the radar |
+| Data streams stopped after entering the programming mode | The programming mode halts RDI/SHII/SPI/PMOI | Restart the radar |
 | Config API calls return `kTimeout` or `kDisconnected` | No response within `request_timeout_ms`, the connection dropped, or another client holds the radar's single Config API connection | The next call reconnects; close other Config API clients |
 | `kBusy` | More than 200 requests per second, a `GetFaultLog` flash job, or a stored-setting write within 3 s of boot | Lower the request rate, or retry |
 | Config API works but no data is received | Stream destination or transport mismatch, or UDP datagrams arrive from an address other than `sensor_ip` | Check destination IP/ports/protocols with `GetNetworkConfig` and match `AfiSdkConfig` |

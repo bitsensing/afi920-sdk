@@ -22,6 +22,7 @@
 #include "AFI920/bts_iso23150_shi.h"
 #include "AFI920/bts_iso23150_spi.h"
 #include "AFI920/bts_iso23150_csii.h"
+#include "AFI920/bts_iso23150_pmoi.h"
 
 namespace afi {
 
@@ -40,7 +41,7 @@ enum class AfiInterfaceGeneration : uint8_t {
     kUnknown = 0,  ///< Not determined yet
     kV1_0    = 1,  ///< Interface v1.0.x (firmware 3.0.0 to 3.1.0)
     kV1_1    = 2,  ///< Interface v1.1.0 (firmware 3.1.1)
-    kV1_2    = 3,  ///< Interface v1.2.x (`if_version` key, RDI header/chunk format)
+    kV1_2    = 3,  ///< Interface v1.2.0 and later (`if_version` key, RDI header/chunk format)
 };
 
 /**
@@ -64,7 +65,7 @@ struct AfiRdiFrame {
     bool     e2e_valid = false;           ///< Length, Data ID and CRC checks passed
     /// Generation of the sender. The E2E header separates v1.0.x (CRC-64/XZ
     /// in both words) from later ones (CRC-32, high word 0); the RDI framing
-    /// and the ISO23150 Header InterfaceVersionID mark v1.2.x.
+    /// and the ISO23150 Header InterfaceVersionID mark v1.2.0 and later.
     AfiInterfaceGeneration generation = AfiInterfaceGeneration::kUnknown;
 
     /// Interface v1.2.0 header/chunk scan (Interface Overview section 3.2.3). chunk_count is
@@ -195,6 +196,67 @@ struct AfiStreamMeta {
     AfiInterfaceGeneration generation = AfiInterfaceGeneration::kUnknown;
 };
 
+/**
+ * @brief PMOI frame with SDK-owned object storage
+ *
+ * The `objects` pointer in `message` points into `objects_storage`. Copying or
+ * moving the frame safely rebinds the pointer to the destination frame's
+ * storage.
+ */
+struct AfiPmoiFrame {
+    bts_pmoi_message_t message{};         ///< Deserialized PMOI message
+    uint64_t           recv_timestamp_ns = 0; ///< Host receive timestamp (steady clock)
+    uint32_t           frame_seq = 0;     ///< SDK internal frame sequence number
+    std::vector<bts_pmoi_object_t> objects_storage; ///< Object storage
+
+    AfiPmoiFrame() = default;
+
+    AfiPmoiFrame(const AfiPmoiFrame& other)
+        : message(other.message),
+          recv_timestamp_ns(other.recv_timestamp_ns),
+          frame_seq(other.frame_seq),
+          objects_storage(other.objects_storage) {
+        RebindStorage();
+    }
+
+    AfiPmoiFrame& operator=(const AfiPmoiFrame& other) {
+        if (this != &other) {
+            message = other.message;
+            recv_timestamp_ns = other.recv_timestamp_ns;
+            frame_seq = other.frame_seq;
+            objects_storage = other.objects_storage;
+            RebindStorage();
+        }
+        return *this;
+    }
+
+    AfiPmoiFrame(AfiPmoiFrame&& other) noexcept
+        : message(other.message),
+          recv_timestamp_ns(other.recv_timestamp_ns),
+          frame_seq(other.frame_seq),
+          objects_storage(std::move(other.objects_storage)) {
+        RebindStorage();
+        other.RebindStorage();
+    }
+
+    AfiPmoiFrame& operator=(AfiPmoiFrame&& other) noexcept {
+        if (this != &other) {
+            message = other.message;
+            recv_timestamp_ns = other.recv_timestamp_ns;
+            frame_seq = other.frame_seq;
+            objects_storage = std::move(other.objects_storage);
+            RebindStorage();
+            other.RebindStorage();
+        }
+        return *this;
+    }
+
+    /// Rebind after directly modifying objects_storage.
+    void RebindStorage() noexcept {
+        message.objects = objects_storage.empty()
+            ? nullptr : objects_storage.data();
+    }
+};
 
 // --- Enums ---
 
@@ -322,13 +384,22 @@ struct AfiSensorInfo {
     std::string ptp_state;             ///< "INIT" / "SLAVE"
     int64_t     ptp_offset_ns = 0;
 
-
-    /// Interface version the radar implements ("1.2.0"); interface v1.2.0
+    /// Interface version the radar implements ("1.3.0"); interface v1.2.0
     /// adds the key, so it is empty on earlier sensors.
     std::string if_version;
     /// Interface generation: if_version on v1.2.0 and later; otherwise
     /// driver_hash exists only on v1.0.x and the m72_* keys only on v1.1.0.
     AfiInterfaceGeneration generation = AfiInterfaceGeneration::kUnknown;
+
+    /// PMOI endpoint (Event 0x8005). Interface v1.3.0 and v1.0.x (FW 3.1.0)
+    /// sensors report the objects_* keys only when they opened the PMOI
+    /// endpoint on this boot. has_objects is true only when
+    /// the response carries objects_port; enable PMOI reception (enable_pmoi)
+    /// only then.
+    bool        has_objects = false;
+    uint16_t    objects_port = 0;   ///< 30512 on interface v1.3.0
+    std::string objects_protocol;   ///< "tcp" on interface v1.3.0
+    std::string objects_ip;         ///< Host address the radar reports (host_ip on v1.3.0)
 };
 
 // --- Config API Response Types ---
@@ -350,7 +421,7 @@ struct AfiDeviceInfo {
     std::string model_name;
     std::string hw_version;
     std::string software_version;   ///< Unified SW version
-    std::string if_version;         ///< Interface version ("1.2.0"); empty before v1.2.0
+    std::string if_version;         ///< Interface version ("1.3.0"); empty before v1.2.0
     std::string bootloader_hash;    ///< git short hash (8 hex)
     std::string fw_hash;
 };
@@ -424,6 +495,7 @@ enum class AfiStreamKind : uint8_t {
     kDetection = 0,    ///< RDI
     kHealth = 1,       ///< SHII
     kPerformance = 2,  ///< SPI
+    kObjects = 3,      ///< PMOI (no Config API destination)
 };
 
 /**

@@ -115,6 +115,21 @@ public:
     /// Replaces the plain SPI callback when both are registered.
     void RegRecvCallback(std::function<void(const AfiSpiMessage&, const AfiStreamMeta&)> cb);
 
+    /**
+     * @brief Register PMOI (Potentially Moving Object Interface) callback
+     * @param cb Called for each PMOI frame (from receiver thread)
+     *
+     * Needs AfiSdkConfig::enable_pmoi. Interface v1.3.0 sensors send PMOI
+     * (Event 0x8005) over TCP 30512 and v1.0.x sensors (FW 3.1.0) on
+     * objects_port; both report the endpoint in Discovery
+     * (AfiSensorInfo::has_objects). Interface v1.1.0 and v1.2.0 sensors do
+     * not send PMOI.
+     */
+    void RegRecvCallback(std::function<void(const AfiPmoiFrame&)> cb);
+
+    /// PMOI callback that also receives the E2E outcome and receive time.
+    /// Replaces the plain PMOI callback when both are registered.
+    void RegRecvCallback(std::function<void(const AfiPmoiFrame&, const AfiStreamMeta&)> cb);
 
     /**
      * @brief Register the RDI send-slot loss callback

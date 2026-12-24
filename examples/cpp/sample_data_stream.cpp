@@ -1,11 +1,13 @@
 /**
  * @file sample_data_stream.cpp
- * @brief Sample: Receive RDI/SHII/SPI data streams from AFI920 sensor
+ * @brief Sample: Receive RDI/SHII/SPI/PMOI data streams from AFI920 sensor
  *
- * Demonstrates simultaneous reception of the three data stream types:
+ * Demonstrates simultaneous reception of the data stream types:
  *   - RDI (Radar Detection Interface) - point cloud detections
  *   - SHII (Sensor Health Information) - sensor health status
  *   - SPI (Sensor Performance Interface) - FOV, object types, reference targets
+ *   - PMOI (Potentially Moving Object Interface) - tracked objects, received
+ *     when Discovery reports the sensor's PMOI endpoint (objects_port)
  *
  * Usage: sample_data_stream [sensor_ip] [duration_sec]
  *
@@ -27,7 +29,7 @@ struct StreamStats {
 };
 
 static std::atomic<bool> g_running{true};
-static StreamStats g_rdi, g_shi, g_spi;
+static StreamStats g_rdi, g_shi, g_spi, g_pmoi;
 
 // First RDI frame snapshot
 static std::mutex g_rdi_mutex;
@@ -40,6 +42,12 @@ static float g_rdi_first_det_az = 0;
 static float g_rdi_first_det_el = 0;
 static float g_rdi_first_det_vel = 0;
 static float g_rdi_first_det_rcs = 0;
+
+// First PMOI frame snapshot
+static std::mutex g_pmoi_mutex;
+static bool g_pmoi_first_captured = false;
+static afi::AfiPmoiFrame g_pmoi_first;
+static bool g_pmoi_first_e2e_valid = false;
 
 static void signal_handler(int) { g_running.store(false); }
 
@@ -90,6 +98,16 @@ int main(int argc, char* argv[]) {
     config.enable_shi = true;
     config.enable_spi = true;
     config.enable_config_api = false;
+
+    // PMOI: enable it only when Discovery reports the sensor's endpoint
+    for (const auto& s : afi::AfiSdk::Discover(2000)) {
+        if ((s.source_ip == sensor_ip || s.ip == sensor_ip) && s.has_objects) {
+            config.enable_pmoi = true;
+            config.pmoi_port = s.objects_port;
+            if (!s.objects_protocol.empty()) config.pmoi_transport = s.objects_protocol;
+            break;
+        }
+    }
 
     afi::AfiSdk sdk;
 
@@ -147,6 +165,18 @@ int main(int argc, char* argv[]) {
         }
     });
 
+    // -- PMOI callback (with receive time and E2E verdict) --
+    sdk.RegRecvCallback([](const afi::AfiPmoiFrame& frame, const afi::AfiStreamMeta& meta) {
+        g_pmoi.frames.fetch_add(1);
+
+        std::lock_guard<std::mutex> lock(g_pmoi_mutex);
+        if (!g_pmoi_first_captured) {
+            g_pmoi_first_captured = true;
+            g_pmoi_first = frame;   // the copy owns its objects
+            g_pmoi_first_e2e_valid = meta.e2e_valid;
+        }
+    });
+
     // -- RDI packet loss callback --
     sdk.RegRecvCallback([](uint32_t total, uint32_t lost) {
         printf("*** RDI packet loss: %u lost / %u total (%.2f%%)\n",
@@ -170,6 +200,11 @@ int main(int argc, char* argv[]) {
     printf("  RDI:  %d\n", config.rdi_port);
     printf("  SHII: %d\n", config.shi_port);
     printf("  SPI:  %d\n", config.spi_port);
+    if (config.enable_pmoi) {
+        printf("  PMOI: %d (%s)\n", config.pmoi_port, config.pmoi_transport.c_str());
+    } else {
+        printf("  PMOI: not reported by Discovery\n");
+    }
     printf("\nReceiving for %d seconds... (Ctrl+C to stop early)\n\n", duration);
 
     // Wait for duration or Ctrl+C
@@ -188,6 +223,7 @@ int main(int argc, char* argv[]) {
     uint32_t rdi_f = g_rdi.frames.load();
     uint32_t shi_f = g_shi.frames.load();
     uint32_t spi_f = g_spi.frames.load();
+    uint32_t pmoi_f = g_pmoi.frames.load();
 
     printf("\n============================================================\n");
     printf("  %-6s %8s %8s\n", "Stream", "Frames", "Rate");
@@ -196,10 +232,12 @@ int main(int argc, char* argv[]) {
         printf("  %-6s %8u %7.1f Hz\n", "RDI",  rdi_f, static_cast<double>(rdi_f) / elapsed);
         printf("  %-6s %8u %7.1f Hz\n", "SHII", shi_f, static_cast<double>(shi_f) / elapsed);
         printf("  %-6s %8u %7.1f Hz\n", "SPI",  spi_f, static_cast<double>(spi_f) / elapsed);
+        printf("  %-6s %8u %7.1f Hz\n", "PMOI", pmoi_f, static_cast<double>(pmoi_f) / elapsed);
     } else {
         printf("  %-6s %8u %8s\n", "RDI",  rdi_f, "-");
         printf("  %-6s %8u %8s\n", "SHII", shi_f, "-");
         printf("  %-6s %8u %8s\n", "SPI",  spi_f, "-");
+        printf("  %-6s %8u %8s\n", "PMOI", pmoi_f, "-");
     }
 
     // -- First RDI frame details --
@@ -219,7 +257,30 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    uint32_t total = rdi_f + shi_f + spi_f;
+    // -- First PMOI frame details --
+    {
+        std::lock_guard<std::mutex> lock(g_pmoi_mutex);
+        if (g_pmoi_first_captured) {
+            const auto& m = g_pmoi_first.message;
+            printf("\n--- First PMOI Frame ---\n");
+            printf("  Objects:    %u (capability %u)\n",
+                   static_cast<unsigned>(m.num_pmo),
+                   static_cast<unsigned>(m.recognised_pmo_capability));
+            printf("  Counter:    %u\n", m.message_counter);
+            printf("  DQ:         %d\n", static_cast<int>(m.data_qualifier));
+            printf("  E2E valid:  %s\n", g_pmoi_first_e2e_valid ? "yes" : "no");
+            if (m.num_pmo > 0 && m.objects) {
+                const auto& o = m.objects[0];
+                printf("  Object #0: id=%u x=%.2fm y=%.2fm vx=%.2fm/s vy=%.2fm/s "
+                       "yaw=%.3frad movement=%u\n",
+                       static_cast<unsigned>(o.object_id), o.position_x, o.position_y,
+                       o.velocity_x, o.velocity_y, o.orientation_yaw,
+                       static_cast<unsigned>(o.movement_status));
+            }
+        }
+    }
+
+    uint32_t total = rdi_f + shi_f + spi_f + pmoi_f;
     printf("\nTotal: %u frames in %lld seconds\n", total, static_cast<long long>(elapsed));
     printf("Done.\n");
 

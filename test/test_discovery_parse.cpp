@@ -10,6 +10,7 @@
 #include "legacy_vectors.h"
 #include "test_common.h"
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -42,7 +43,7 @@ TEST(v110_response_has_m72_keys) {
 
 TEST(v120_response_has_if_version) {
     AfiSensorInfo info;
-    CHECK(parse_json(R"({"return_code":0,"data":{"software_version":"3.2.0",)"
+    CHECK(parse_json(R"({"return_code":0,"data":{"software_version":"3.1.3",)"
                      R"("if_version":"1.2.0","m72_ptp_state":"SLAVE"}})", info) == 0);
     CHECK(info.if_version == "1.2.0");
     CHECK(info.generation == AfiInterfaceGeneration::kV1_2);
@@ -51,6 +52,35 @@ TEST(v120_response_has_if_version) {
                      info) == 0);
     CHECK(info.vlan_id == 4094);
     PASS("v120_response_has_if_version");
+}
+
+TEST(v130_response_reports_the_pmoi_endpoint) {
+    // The objects_* keys come only when the radar opened the PMOI endpoint.
+    AfiSensorInfo info;
+    CHECK(parse_json(R"({"return_code":0,"data":{"if_version":"1.3.0",)"
+                     R"("host_ip":"192.168.10.100","objects_port":30512,)"
+                     R"("objects_protocol":"tcp","objects_ip":"192.168.10.100"}})",
+                     info) == 0);
+    CHECK(info.generation == AfiInterfaceGeneration::kV1_2);
+    CHECK(info.has_objects && info.objects_port == 30512);
+    CHECK(info.objects_protocol == "tcp" && info.objects_ip == "192.168.10.100");
+
+    AfiSensorInfo closed;
+    CHECK(parse_json(R"({"return_code":0,"data":{"if_version":"1.3.0"}})", closed) == 0);
+    CHECK(!closed.has_objects && closed.objects_port == 0 && closed.objects_protocol.empty());
+    PASS("v130_response_reports_the_pmoi_endpoint");
+}
+
+TEST(pmoi_members_follow_the_v2_2_members) {
+    // AfiSensorInfo appends later members, so the v2.2.0 members keep their
+    // order and offsets.
+    const auto at = [](const void* member) { return reinterpret_cast<uintptr_t>(member); };
+    AfiSensorInfo info;
+    CHECK(at(&info.has_objects) > at(&info.generation));
+    CHECK(at(&info.objects_port) > at(&info.generation));
+    CHECK(at(&info.objects_protocol) > at(&info.generation));
+    CHECK(at(&info.objects_ip) > at(&info.generation));
+    PASS("pmoi_members_follow_the_v2_2_members");
 }
 
 TEST(generation_unknown_without_either_key) {

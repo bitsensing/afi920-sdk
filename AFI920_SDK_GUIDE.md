@@ -3,8 +3,8 @@
 | Item | Value |
 |------|-------|
 | Audience | AI coding assistants, LLM-driven automation, and engineers who need the shortest path from a bitsensing AFI920 4D imaging radar to working code |
-| SDK version | 2.2.0 (C++ and Python) |
-| Sensor interface | AFI920 interface v1.2.0 (firmware v3.1.2) and v1.1.0 (firmware v3.1.1). Interface v1.0.x (firmware 3.0.0 to 3.1.0) is supported for data only, see [section 13](#13-interface-v10x-compatibility) |
+| SDK version | 2.3.0 (C++ and Python) |
+| Sensor interface | AFI920 interface v1.3.0 (firmware 3.1.3 planned, adds PMOI), v1.2.0 (firmware v3.1.2) and v1.1.0 (firmware v3.1.1). Interface v1.0.x (firmware 3.0.0 to 3.1.0) is supported for data only, see [section 13](#13-interface-v10x-compatibility) |
 | License | BSD-3-Clause |
 | Full API reference | [docs/api_reference.md](docs/api_reference.md) |
 
@@ -17,7 +17,7 @@
 3. [Network Prerequisites](#3-network-prerequisites)
 4. [Build & Install](#4-build--install)
 5. [Quickstart: Receive Point Cloud Data](#5-quickstart-receive-point-cloud-data)
-6. [All Three Data Streams](#6-all-three-data-streams)
+6. [All Data Streams](#6-all-data-streams)
 7. [Access Modes and Persistence](#7-access-modes-and-persistence)
 8. [Configuration API](#8-configuration-api)
 9. [Firmware Update](#9-firmware-update)
@@ -41,16 +41,17 @@ The AFI920 SDK connects a host computer to one or more bitsensing AFI920 radars 
 | Radar → Host | RDI (TCP/UDP 30509, Event `0x8002`) | Point cloud detections (range, azimuth, elevation, radial velocity, RCS, SNR, errors) |
 | Radar → Host | SHII (TCP/UDP 30510, Event `0x8003`) | Sensor health information |
 | Radar → Host | SPI (TCP/UDP 30511, Event `0x8004`) | Sensor performance and mounting pose |
+| Radar → Host | PMOI (TCP 30512, Event `0x8005`, interface v1.3.0) | Tracked objects (position, heading, bounding box, velocity, movement status) |
 | Host → Radar | CSII (30501, Event `0x8001`; UDP on v1.1.0 and later, TCP on v1.0.x) | Vehicle dynamics |
 | Host ↔ Radar | Config API (TCP 30500, SOME/IP + JSON) | Status, settings, access modes, firmware update |
 | Host ↔ Radar | Discovery (UDP broadcast 30520) | Find sensors on the LAN |
 
-Every RDI, SHII, SPI and CSII message and every Config API request and response carries a 20-byte E2E header (AUTOSAR Profile 7 layout, IEEE 802.3 CRC-32 over the body). Discovery has no E2E header. The SDK handles SOME/IP framing, SOME/IP-TP reassembly and E2E checking.
+Every RDI, SHII, SPI, PMOI and CSII message and every Config API request and response carries a 20-byte E2E header (AUTOSAR Profile 7 layout, IEEE 802.3 CRC-32 over the body). Discovery has no E2E header. The SDK handles SOME/IP framing, SOME/IP-TP reassembly and E2E checking.
 
 | Capability | C++ (`afi::AfiSdk`) | Python (`afi_sdk`) |
 |------------|---------------------|--------------------|
 | Discovery | `AfiSdk::Discover()` | `AfiSdk.discover()` |
-| RDI / SHII / SPI reception | Receiver threads and typed callbacks | Parsers in `afi_sdk.streams`; the caller opens the sockets |
+| RDI / SHII / SPI / PMOI reception | Receiver threads and typed callbacks | Parsers in `afi_sdk.streams`; the caller opens the sockets |
 | CSII vehicle input | `SendVehicleInput()` | `send_vehicle_input()` |
 | Config API and access modes | `int` return code plus out-parameter | `dict` / `int` return values |
 | Firmware update | Individual protocol steps | Individual steps plus the complete sequence `afi_sdk.firmware.update()` |
@@ -82,13 +83,13 @@ afi920-sdk/
 │                                    sample_config, sample_multi_sensor, restart_sensor,
 │                                    set_stream_destination
 ├── python/
-│   ├── pyproject.toml             ← package afi-sdk 2.2.0 (Python 3.8+, standard library only)
+│   ├── pyproject.toml             ← package afi-sdk 2.3.0 (Python 3.8+, standard library only)
 │   ├── src/afi_sdk/
 │   │   ├── __init__.py            ← AfiSdk, AfiSdkConfig, RangeMode, AccessMode, error codes
 │   │   ├── _sdk.py                ← AfiSdk class: Config API, CSII, Discovery
 │   │   ├── firmware.py            ← complete firmware update sequence: update(), verify(), ...
 │   │   ├── someip.py              ← SOME/IP framing, ConfigClient, discover(), constants
-│   │   └── streams.py             ← E2E, SOME/IP-TP, RDI/SHII/SPI parsers, CSII builder
+│   │   └── streams.py             ← E2E, SOME/IP-TP, RDI/SHII/SPI/PMOI parsers, CSII builder
 │   └── examples/                  ← sample_discovery.py, sample_pointcloud.py,
 │                                    sample_data_stream.py, sample_config.py,
 │                                    sample_multi_sensor.py, set_yaw_90.py
@@ -104,7 +105,7 @@ afi920-sdk/
 |---------|---------------|
 | `sample_discovery` / `.py` | Discover sensors on the network |
 | `sample_pointcloud` / `.py` | Receive the RDI point cloud. The Python version stores the transport argument and restarts the sensor when the sensor's stored detection protocol differs |
-| `sample_data_stream` / `.py` | Receive RDI, SHII and SPI together |
+| `sample_data_stream` / `.py` | Receive RDI, SHII and SPI together, and PMOI when Discovery reports the endpoint |
 | `sample_config` / `.py` | Read every config category (`.py --write` also writes values back) |
 | `sample_multi_sensor` / `.py` | C++: receive from up to 4 sensors. Python: write per-sensor data ports and restart each sensor |
 | `restart_sensor` | Restart a sensor through the Config API |
@@ -166,7 +167,7 @@ The `afi_sdk` target carries its include directories (`include/` and `third_part
 ```bash
 cd afi920-sdk/python
 pip install .            # or for development: pip install -e .
-python -c "import afi_sdk; print(afi_sdk.__version__)"     # 2.2.0
+python -c "import afi_sdk; print(afi_sdk.__version__)"     # 2.3.0
 ```
 
 ---
@@ -232,7 +233,7 @@ def recv_exact(sock, n):
     return buf
 
 sock = socket.create_connection(("192.168.10.150", DEFAULT_RDI_PORT))   # TCP RDI stream
-decoder = RdiStreamDecoder()                      # v1.2.0 header/chunk scans and single-message scans
+decoder = RdiStreamDecoder()                      # v1.2.0 and later header/chunk scans and single-message scans
 
 while True:
     hdr = recv_exact(sock, 8)                        # SOME/IP Message ID (4) + Length (4)
@@ -260,11 +261,11 @@ DataQualifier `0` marks new scan data, `6` a resend of the previous scan (Messag
 
 ---
 
-## 6. All Three Data Streams
+## 6. All Data Streams
 
 ### Register All Callbacks (C++)
 
-`RegRecvCallback` is overloaded and selects the stream from the callback's parameter types. Enable the streams in the config (`enable_rdi`, `enable_shi`, `enable_spi`) and register the callbacks before `Start()`.
+`RegRecvCallback` is overloaded and selects the stream from the callback's parameter types. Enable the streams in the config (`enable_rdi`, `enable_shi`, `enable_spi`, `enable_pmoi`) and register the callbacks before `Start()`.
 
 ```cpp
 afi::AfiSdkConfig cfg;
@@ -274,7 +275,7 @@ cfg.enable_spi = true;
 
 afi::AfiSdk sdk;
 
-// RDI: point cloud (FW v3.1.1 and v3.1.2 send at most 2048 detections per scan; 8192 is the single-message limit of interface v1.1.0 and v1.0.x)
+// RDI: point cloud (FW v3.1.1 and later send at most 2048 detections per scan; 8192 is the single-message limit of interface v1.1.0 and v1.0.x)
 sdk.RegRecvCallback([](const afi::AfiRdiFrame& f) {
     /* f.message.detections[0 .. f.message.num_detections-1], f.e2e_valid, f.generation */
 });
@@ -307,12 +308,13 @@ if (sdk.Init(cfg) == afi::kOk) sdk.Start();
 | `(const AfiRdiFrame&)` | Each RDI frame, with `e2e_counter`, `e2e_checked`, `e2e_valid`, `generation` |
 | `(const AfiShiMessage&)` / `(const AfiShiMessage&, const AfiStreamMeta&)` | Each SHII message. When both are registered, only the `AfiStreamMeta` overload is called |
 | `(const AfiSpiMessage&)` / `(const AfiSpiMessage&, const AfiStreamMeta&)` | Each SPI message, same rule |
+| `(const AfiPmoiFrame&)` / `(const AfiPmoiFrame&, const AfiStreamMeta&)` | Each PMOI frame (`enable_pmoi`), same rule |
 | `(uint32_t total, uint32_t lost)` | An RDI gap in the E2E Counter (send slot), with running totals |
-| `RegWirePayloadCallback(const AfiWirePayloadFrame&)` | Every RDI, SHII and SPI payload after E2E checking and before the typed parser |
+| `RegWirePayloadCallback(const AfiWirePayloadFrame&)` | Every RDI, SHII, SPI and PMOI payload after E2E checking and before the typed parser |
 
 > **Callback threading and data lifetime**
 > - Callbacks run on the receiver threads (one per enabled stream), not on the thread that called `Start()`. Keep them non-blocking and synchronize shared state.
-> - The frame or message reference is valid only during the callback. Copying the whole `AfiRdiFrame` is safe: the copy owns its detection vector and rebinds `message.detections`. Call `RebindStorage()` after resizing or replacing `detections_storage` directly.
+> - The frame or message reference is valid only during the callback. Copying the whole `AfiRdiFrame` or `AfiPmoiFrame` is safe: the copy owns its vector and rebinds `message.detections` / `message.objects`. Call `RebindStorage()` after resizing or replacing `detections_storage` or `objects_storage` directly.
 > - A failed E2E check is logged and the frame is still delivered with `e2e_valid = false`. `e2e_strict = true` drops it before any callback.
 > - A typed callback runs only when the typed parser accepts the payload. The wire payload callback runs first on the same thread.
 > - The loss callback counts gaps in the E2E Counter of frames whose E2E check passed. A gap includes slots the radar did not send to this host, such as slots before the first scan after boot or while a TCP connection was backlogged. A decreasing Counter (radar restart) starts a new baseline.
@@ -321,7 +323,7 @@ if (sdk.Init(cfg) == afi::kOk) sdk.Start();
 
 ### Receiving All Streams (Python)
 
-The Python SDK has no streaming callbacks. Receive RDI (30509), SHII (30510) and SPI (30511) on separate sockets, typically one background thread per stream, and parse each payload with `afi_sdk.streams`:
+The Python SDK has no streaming callbacks. Receive RDI (30509), SHII (30510), SPI (30511) and PMOI (TCP 30512) on separate sockets, typically one background thread per stream, and parse each payload with `afi_sdk.streams`:
 
 | Function | Result |
 |----------|--------|
@@ -329,9 +331,46 @@ The Python SDK has no streaming callbacks. Receive RDI (30509), SHII (30510) and
 | `parse_rdi_frame(payload)` / `parse_rdi_detection(payload, det_start, index)` | RDI header dict / one detection dict |
 | `parse_shi(payload)` | ISO23150 Header plus `operation_modes`, `defect_recognised`, `defect_reason`, `supply_voltage_status`, `temperature_status`, `input_signal_types`, `input_signal_statuses`, `time_sync`, `calibration_components`, `calibration_statuses`, `calibration_states` |
 | `parse_spi(payload)` | ISO23150 Header plus `vehicle_coord_system`, `pose`, `fov_segments`, `recognisable_object_types`, `reference_target_types` |
+| `parse_pmoi_frame(payload)` / `parse_pmoi_object(payload, object_start, index)` | PMOI header dict (`num_objects`, `object_start`, ...) / one object dict |
 | `SomeipTpReassembler(max_payload_size, max_sessions=8, max_segment_size=1392)` | UDP SOME/IP-TP reassembly: `feed(tp_header, payload, session_id)` |
 
-Use `E2E_DATA_ID_RDI`, `E2E_DATA_ID_SHII` and `E2E_DATA_ID_SPI` as `expected_data_id`. `python/examples/sample_data_stream.py` wraps this in a reusable `StreamReceiver` class for TCP and UDP.
+Use `E2E_DATA_ID_RDI`, `E2E_DATA_ID_SHII`, `E2E_DATA_ID_SPI` and `E2E_DATA_ID_PMOI` as `expected_data_id`. `python/examples/sample_data_stream.py` wraps this in a reusable `StreamReceiver` class for TCP and UDP.
+
+### PMOI Tracked Objects (C++)
+
+Interface v1.3.0 sensors send PMOI (Event `0x8005`), the radar's tracked objects, every 100 ms over TCP 30512 and accept one PMOI connection. The radar reports `objects_port`, `objects_protocol` and `objects_ip` in Discovery only when it opened the PMOI endpoint on that boot. Enable PMOI only then. `pmoi_transport` stays `"tcp"` whatever `stream_transport` says.
+
+```cpp
+afi::AfiSdkConfig cfg;
+cfg.sensor_ip = "192.168.10.150";
+for (const auto& s : afi::AfiSdk::Discover()) {
+    if (s.source_ip == cfg.sensor_ip && s.has_objects) {
+        cfg.enable_pmoi = true;
+        cfg.pmoi_port = s.objects_port;             // 30512
+    }
+}
+
+afi::AfiSdk sdk;
+sdk.RegRecvCallback([](const afi::AfiPmoiFrame& f, const afi::AfiStreamMeta& meta) {
+    for (uint16_t i = 0; i < f.message.num_pmo; ++i) {
+        const bts_pmoi_object_t& o = f.message.objects[i];
+        /* o.object_id, o.position_x / o.position_y (m), o.velocity_x / o.velocity_y (m/s), o.orientation_yaw (rad) */
+    }
+    /* f.message.data_qualifier, f.message.message_counter, meta.e2e_valid, meta.e2e_counter */
+});
+```
+
+| Item | Behaviour |
+|------|-----------|
+| Unavailable endpoint | A refused or timed-out PMOI connect is logged and disables only PMOI; `Init()` succeeds for the other streams |
+| DataQualifier | `0` new tracker output, `1` no tracker output yet (0 objects, after boot or a tracker restart), `6` the previous output sent again |
+| MessageCounter, Timestamp | MessageCounter equals the RDI MessageCounter of the same frame. Timestamp is the emission time of the scan the tracks reflect, about two scans (200 ms) earlier. With DataQualifier `1` it is the emission time of the MessageCounter scan |
+| E2E Counter | Send slot shared with RDI, SHII and SPI |
+| Halt | PMOI halts with RDI (programming mode, FaultMode). During a halt the radar keeps the connection open and sends no PMOI message |
+| Connection reset | When the host does not drain the connection for more than 10 consecutive send slots (the previous message not yet sent or the send buffer full), the radar resets it, and the SDK reconnects with its TCP backoff |
+| Object fields | [`AfiPmoiFrame` in section 14](#afipmoiframe-pmoi-tracked-objects) |
+
+Python receives TCP 30512 with the same framing as the other streams and parses each payload with `parse_pmoi_frame` and `parse_pmoi_object` from the table above. `python/examples/sample_data_stream.py` adds a PMOI receiver when Discovery reports `objects_port`.
 
 ---
 
@@ -343,7 +382,7 @@ Interface v1.1.0 and later gate the Config API by access mode. Every config SET 
 |------|-------|-------|--------------|
 | Normal | 0 | Every GET, `FirmwareUpdateStatus`, `GetBootInfo`, `Restart`, `GetMode`, `SetMode` | Sent |
 | Diagnostic | 1 | The above, plus every config SET, `ResetAllSettings` and `ResetConfigDefaults` | Sent; up to about 1 s late while the radar writes NVM |
-| Programming | 2 | Every GET, `Restart`, `GetMode`, `SetMode`, and the firmware update chain. The diagnostic methods close | RDI, SHII and SPI stop until reboot. CSII is still accepted |
+| Programming | 2 | Every GET, `Restart`, `GetMode`, `SetMode`, and the firmware update chain. The diagnostic methods close | RDI, SHII, SPI and PMOI stop until reboot. CSII is still accepted |
 
 | Operation | C++ | Python |
 |-----------|-----|--------|
@@ -585,7 +624,7 @@ Signatures and field tables are in [docs/api_reference.md](docs/api_reference.md
 
 ## 9. Firmware Update
 
-The firmware update chain runs in the programming access mode, which halts RDI, SHII and SPI until the radar reboots. The radar must be on interface v1.1.0 or later.
+The firmware update chain runs in the programming access mode, which halts RDI, SHII, SPI and PMOI until the radar reboots. The radar must be on interface v1.1.0 or later.
 
 | `update_type` | Components | Written to |
 |---------------|------------|------------|
@@ -688,7 +727,7 @@ static int Upload(afi::AfiSdk& sdk, const char* type, const char* component,
 
 // images holds "m7_0", "m7_1", "m7_2" and "a53" (all four are required).
 int UpdateFirmware(afi::AfiSdk& sdk, const std::map<std::string, std::vector<uint8_t>>& images) {
-    if (sdk.EnterMode(afi::AfiAccessMode::kProgramming) != afi::kOk) return 1;   // halts RDI/SHII/SPI
+    if (sdk.EnterMode(afi::AfiAccessMode::kProgramming) != afi::kOk) return 1;   // halts RDI/SHII/SPI/PMOI
 
     afi::AfiBootInfo boot;
     if (sdk.GetBootInfo(boot) != afi::kOk) return 1;
@@ -779,7 +818,7 @@ sdk.close()
 | Threading | Runs on the caller's thread, serialized internally |
 | Errors | C++: `kNotInitialized` before `Init()`, `kConnectFailed` when the socket cannot be created or connected or the send fails. Python: `NOT_INITIALIZED`, `DISCONNECTED` |
 | Access mode | Accepted in every mode |
-| FW v3.1.1, v3.1.2 | Stores the received values. SOMC and the global timestamp do not change sensor behaviour |
+| FW v3.1.1 and later | Stores the received values. SOMC and the global timestamp do not change sensor behaviour |
 
 ```cpp
 // C++
@@ -827,7 +866,7 @@ Discovery broadcasts one request on UDP 30520 and collects responses for one tim
 auto sensors = afi::AfiSdk::Discover(3000, 30520, "192.168.10.100");
 for (const auto& s : sensors) {
     printf("%s  %s  sw=%s  gen=%d\n", s.serial_number.c_str(), s.ip.c_str(),
-           s.software_version.c_str(), static_cast<int>(s.generation));   // 1 = v1.0.x, 2 = v1.1.0, 3 = v1.2.x
+           s.software_version.c_str(), static_cast<int>(s.generation));   // 1 = v1.0.x, 2 = v1.1.0, 3 = v1.2.0 and later
 }
 ```
 
@@ -855,9 +894,10 @@ for s in AfiSdk.discover(timeout_s=3.0, bind_ip="192.168.10.100"):
 | `position_code`, `offset_x/y/z`, `yaw_deg`, `pitch_deg`, `roll_deg` | Mounting values |
 | `radar_active`, `scan_index`, `uptime_seconds` | Operation state, current MessageCounter, uptime (s) |
 | `ptp_state`, `ptp_offset_ns` | PTP status |
+| `has_objects`, `objects_port`, `objects_protocol`, `objects_ip` | PMOI endpoint: `objects_port` 30512 and `objects_protocol` `"tcp"` on interface v1.3.0. The radar reports the keys only when it opened the endpoint on this boot; `has_objects` is `false` otherwise |
 | `generation` | From `if_version` when the response holds the key (interface v1.2.0 and later, `kV1_2`); otherwise `kV1_0` when the response holds `driver_hash`, `kV1_1` when it holds an `m72_*` key |
 
-The Python dict carries the radar IP under `ip_address` and the uptime under `scan_status.uptime_seconds`.
+The Python dict carries the radar IP under `ip_address`, the uptime under `scan_status.uptime_seconds` and the PMOI endpoint under `objects_port`, `objects_protocol` and `objects_ip`.
 
 ---
 
@@ -867,7 +907,7 @@ The SDK supports up to **4 sensors** at the same time. Use one independent `AfiS
 
 - **TCP streams (default):** each instance connects to its own sensor's IP, so every sensor keeps the default stream ports. Only `sensor_ip` differs.
 - **UDP streams:** the host binds each stream port, so each sensor needs its own host ports. The convention is `+100` per sensor ([port table](#16-port--protocol-reference)). Write each sensor's destinations in the diagnostic mode, restart it, and set the same ports in that instance's `AfiSdkConfig`. Each UDP receiver accepts only its own sensor's datagrams.
-- The Config API needs no offset: it is an outbound TCP connection to each sensor's port 30500.
+- The Config API needs no offset: it is an outbound TCP connection to each sensor's port 30500. PMOI is a TCP connection to each sensor's port 30512 and needs none either.
 
 ```cpp
 // C++: one instance per sensor (TCP, default ports)
@@ -924,30 +964,31 @@ for idx, ip in enumerate(["192.168.10.150", "192.168.10.151"]):
 
 ## 13. Interface v1.0.x Compatibility
 
-The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1) and v1.2.0 (firmware 3.1.2). The Config API and the firmware update are interface v1.1.0 and later.
+The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware 3.1.3). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
 
-Interface v1.2.0 sends one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
+Interface v1.2.0 and later send one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
 
-| Function | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
-|----------|------------------|-----------------------------|--------------------------------------|
-| Discovery | Supported (`if_version`) | Supported | Supported |
-| RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |
-| SHII, SPI reception | Supported | Supported | Supported |
-| E2E CRC | CRC-32 (IEEE 802.3) over the body; CRC high word 0 | CRC-32 (IEEE 802.3) over the body; CRC high word 0 | CRC-64/XZ over Length, Counter, Data ID and the body, in bytes 0 to 7; accepted on receive |
-| CSII | One UDP datagram to port 30501 | One UDP datagram to port 30501 | TCP connection to port 30501 |
-| Config API | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
-| Firmware update | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
+| Function | Interface v1.3.0 (FW 3.1.3) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
+|----------|---------------------------------|------------------|-----------------------------|--------------------------------------|
+| Discovery | Supported (`if_version`, `objects_*`) | Supported (`if_version`) | Supported | Supported |
+| RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |
+| SHII, SPI reception | Supported | Supported | Supported | Supported |
+| PMOI reception | TCP 30512 when Discovery reports `objects_port` | Not sent | Not sent | FW 3.1.0: when Discovery reports `objects_port` |
+| E2E CRC | CRC-32 (IEEE 802.3) over the body; CRC high word 0 | CRC-32 (IEEE 802.3) over the body; CRC high word 0 | CRC-32 (IEEE 802.3) over the body; CRC high word 0 | CRC-64/XZ over Length, Counter, Data ID and the body, in bytes 0 to 7; accepted on receive |
+| CSII | One UDP datagram to port 30501 | One UDP datagram to port 30501 | One UDP datagram to port 30501 | TCP connection to port 30501 |
+| Config API | Supported | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
+| Firmware update | Supported | Supported | Supported | `kNotSupported` / `NOT_SUPPORTED`, nothing sent |
 
 How the SDK learns the generation:
 
 - Each Config API connection opens with a read-only GetDeviceInfo request. A v1.0.x answer closes the connection, and every later Config API call returns `kNotSupported` without sending until the next connect. `GetLastSensorResult()` then reads `NOT_SUPPORTED` with an `error_message`, and Python `connected` is `False`.
 - With the Config API off, the generation comes from the last stream frame that passed the E2E check.
 - `GetInterfaceGeneration()` (C++) / `interface_generation` (Python) report `kUnknown` (0), `kV1_0` (1), `kV1_1` (2) or `kV1_2` (3) / `INTERFACE_GEN_UNKNOWN`, `INTERFACE_GEN_V1_0`, `INTERFACE_GEN_V1_1`, `INTERFACE_GEN_V1_2`.
-- Interface v1.2.0 adds the `if_version` key to Discovery and GetDeviceInfo. The SDK reads it first; the E2E header alone cannot tell v1.1.0 from v1.2.0, so stream frames mark v1.2.0 by the RDI framing and the ISO23150 Header interface version.
-- Per frame: `generation` in `AfiRdiFrame`, `AfiStreamMeta` and `AfiWirePayloadFrame`; Python `strip_e2e()` returns `e2e["generation"]` from the E2E header alone (`INTERFACE_GEN_V1_0` or `INTERFACE_GEN_V1_1`), and `RdiStreamDecoder` scans carry `INTERFACE_GEN_V1_2` for interface v1.2.0 RDI. Per sensor: `AfiSensorInfo::generation` and the Python Discovery key `_interface_generation` (`discovery_generation(info)`).
+- Interface v1.2.0 adds the `if_version` key to Discovery and GetDeviceInfo, and every later version reports `kV1_2`. The SDK reads it first; the E2E header alone cannot tell v1.1.0 from v1.2.0, so stream frames mark v1.2.0 by the RDI framing and the ISO23150 Header interface version.
+- Per frame: `generation` in `AfiRdiFrame`, `AfiStreamMeta` and `AfiWirePayloadFrame`; Python `strip_e2e()` returns `e2e["generation"]` from the E2E header alone (`INTERFACE_GEN_V1_0` or `INTERFACE_GEN_V1_1`), and `RdiStreamDecoder` scans carry `INTERFACE_GEN_V1_2` for interface v1.2.0 and later RDI. Per sensor: `AfiSensorInfo::generation` and the Python Discovery key `_interface_generation` (`discovery_generation(info)`).
 - With the Config API off and before the first stream frame, the generation is unknown and CSII uses UDP. Set `csii_transport = "tcp"` to reach a v1.0.x sensor from the first call.
 
-The stream layouts of v1.0.x and v1.1.0 are the same and the SDK passes every value through unchanged. These fields mean different things on v1.0.x; the ISO23150 Header interface version (`1.0.0`, `1.1.0` or `1.2.0`) tells the generations apart.
+The stream layouts of v1.0.x and v1.1.0 are the same and the SDK passes every value through unchanged. These fields mean different things on v1.0.x; the ISO23150 Header interface version (`1.0.0`, `1.1.0`, `1.2.0` or `1.3.0`) tells the generations apart.
 
 | Field | Interface v1.0.x | Interface v1.1.0 |
 |-------|------------------|------------------|
@@ -960,7 +1001,7 @@ The stream layouts of v1.0.x and v1.1.0 are the same and the SDK passes every va
 | SHII input signal statuses | 1 entry | 4 entries |
 | E2E Counter | Per stream, from 1 on each TCP connection | Send slot shared by RDI, SHII and SPI |
 
-On interface v1.2.0 the RDI ambiguity domain is computed per frame (`radial_velocity_begin` −17.21 to −12.05 m/s, `radial_velocity_end` 12.05 to 17.21 m/s, ±17.21 m/s before the first computed frame). `relative_velocity_radial` is the resolved velocity and can lie outside that domain. `existence_probability` is 1 to 100: 90 to 100 real, 70 to 89 suspected ghost, 50 to 69 likely ghost, 1 to 49 ghost. 98, 97, 95 and 93 mark range, angle, range and angle, and velocity shape-estimation points.
+On interface v1.2.0 and later the RDI ambiguity domain is computed per frame (`radial_velocity_begin` −17.21 to −12.05 m/s, `radial_velocity_end` 12.05 to 17.21 m/s, ±17.21 m/s before the first computed frame). `relative_velocity_radial` is the resolved velocity and can lie outside that domain. `existence_probability` is 1 to 100: 90 to 100 real, 70 to 89 suspected ghost, 50 to 69 likely ghost, 1 to 49 ghost. 98, 97, 95 and 93 mark range, angle, range and angle, and velocity shape-estimation points.
 
 ---
 
@@ -988,10 +1029,13 @@ On interface v1.2.0 the RDI ambiguity domain is computed per frame (`radial_velo
 | `socket_buffer_size` | `16 MiB` | `SO_RCVBUF` for TCP and UDP receivers |
 | `connect_timeout_ms` | `5000` | TCP connect timeout |
 | `request_timeout_ms` | `5000` | Config API response timeout |
+| `enable_pmoi` | `false` | Receive PMOI. Set it only when Discovery reports `objects_port` |
+| `pmoi_port` | `30512` | PMOI port (Discovery `objects_port`) |
+| `pmoi_transport` | `"tcp"` | PMOI transport, independent of `stream_transport`. `"udp"` receives an interface v1.0.x sensor that reports `objects_protocol` `"udp"` |
 
 The stream ports and transports describe where the host receives. The radar sends to the destinations stored by `SetNetworkConfig` / `SetStreamDestination`, which apply after `Restart()`.
 
-The Python `AfiSdkConfig` dataclass has `sensor_ip`, `config_port`, `csii_port`, `rdi_port`, `shi_port`, `spi_port`, `timeout` (`5.0` s, Config API connect and response), `stream_transport`, `validate_e2e` and `csii_transport`. `AfiSdk` uses `sensor_ip`, `config_port`, `csii_port`, `timeout` and `csii_transport`; the stream fields are for the caller's own receive code.
+The Python `AfiSdkConfig` dataclass has `sensor_ip`, `config_port`, `csii_port`, `rdi_port`, `shi_port`, `spi_port`, `timeout` (`5.0` s, Config API connect and response), `stream_transport`, `validate_e2e`, `csii_transport` and `pmoi_port`. `AfiSdk` uses `sensor_ip`, `config_port`, `csii_port`, `timeout` and `csii_transport`; the stream fields are for the caller's own receive code.
 
 ### `AfiRdiFrame`
 
@@ -1005,12 +1049,12 @@ The Python `AfiSdkConfig` dataclass has `sensor_ip`, `config_port`, `csii_port`,
 | `e2e_checked` | `bool` | `validate_e2e` was on |
 | `e2e_valid` | `bool` | Length, Data ID and CRC checks passed |
 | `generation` | `AfiInterfaceGeneration` | Sender's generation from the E2E header, the RDI framing and the ISO23150 Header interface version |
-| `chunk_count` | `uint16_t` | Interface v1.2.0 scan: chunk messages the header announces; `0` on a single-message scan |
+| `chunk_count` | `uint16_t` | Interface v1.2.0 and later scan: chunk messages the header announces; `0` on a single-message scan |
 | `chunks_received` | `uint16_t` | Chunk messages that arrived |
 | `announced_detections` | `uint16_t` | Detections the header announces; `message.num_detections` is lower when chunks are missing |
 | `IsComplete()` | `bool` | `chunks_received == chunk_count` and `message.num_detections == announced_detections` |
 
-`message` holds the ISO23150 Header (`interface_version`, `sensor_id`, `timestamp` in ns, `message_counter`, `interface_cycle_time`, `data_qualifier`), `ambiguity_domain.radial_velocity_begin` / `radial_velocity_end`, `recognised_detections_capability`, `num_detections` and `detections`. An RDI payload is a 36-byte header plus 51 bytes per detection. The single-message format of interface v1.1.0 and v1.0.x carries up to 8192 detections, interface v1.2.0 at most 2048 per scan, and FW v3.1.1 and v3.1.2 send at most 2048.
+`message` holds the ISO23150 Header (`interface_version`, `sensor_id`, `timestamp` in ns, `message_counter`, `interface_cycle_time`, `data_qualifier`), `ambiguity_domain.radial_velocity_begin` / `radial_velocity_end`, `recognised_detections_capability`, `num_detections` and `detections`. An RDI payload is a 36-byte header plus 51 bytes per detection. The single-message format of interface v1.1.0 and v1.0.x carries up to 8192 detections, interface v1.2.0 and later at most 2048 per scan, and FW v3.1.1 and later send at most 2048.
 
 ### Detection Fields (`bts_rdi_detection_t`, 51 bytes)
 
@@ -1019,7 +1063,7 @@ Positions are spherical. Convert to Cartesian in your own code if needed.
 | C++ field | Python key (`parse_rdi_detection`) | Unit | Description |
 |-----------|------------------------------------|------|-------------|
 | `existence_probability` | `existence_probability` | % | 0 to 100 (1 to 100 from interface v1.2.0) |
-| `detection_id` | `detection_id` | | 0-based index in the scan on interface v1.2.0; `0xFFFF` if unused on earlier versions |
+| `detection_id` | `detection_id` | | 0-based index in the scan on interface v1.2.0 and later; `0xFFFF` if unused on earlier versions |
 | `object_id_reference` | `object_id_reference` | | Associated object ID (reserved) |
 | `timestamp_difference` | `timestamp_difference` | s | Offset to the message timestamp |
 | `radar_cross_section` | `rcs` | dBsm | Radar cross-section |
@@ -1052,13 +1096,38 @@ ISO23150 Header fields, `num_valid_operation_modes` / `sensor_operation_modes[]`
 
 The Config API rotation (`AfiRotation`, `get_rotation()`) is in degrees; the SPI pose is in radians.
 
+### `AfiPmoiFrame` (PMOI tracked objects)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `message` | `bts_pmoi_message_t` | ISO 23150 PMOI message; `message.objects` points into `objects_storage` |
+| `recv_timestamp_ns` | `uint64_t` | Host receive time (steady clock) |
+| `frame_seq` | `uint32_t` | SDK frame sequence number |
+| `objects_storage` | `std::vector<bts_pmoi_object_t>` | Owned objects |
+
+`message` holds the ISO23150 Header (`interface_version`, `interface_id` `0x02`, `timestamp` in ns, `message_counter`, `interface_cycle_time` 100 ms, `data_qualifier`), `motion_type` (`0`, relative), `recognised_pmo_capability` (`30`), `recognised_pmo_status` (`0`), `num_pmo` and `objects`. A PMOI payload is a 30-byte header plus 116 bytes per object. Interface v1.3.0 sends at most 30 objects, which makes a 3,546-byte message. The E2E verdict comes with the `AfiStreamMeta` overload. Copying the whole frame is safe like `AfiRdiFrame`.
+
+| C++ field (`bts_pmoi_object_t`, 116 bytes) | Python key (`parse_pmoi_object`) | Unit | Interface v1.3.0 value |
+|--------------------------------------------|----------------------------------|------|------------------------|
+| `object_id` | `object_id` | | Track slot, kept while the track lives |
+| `existence_probability` | `existence_probability` | % | 100 |
+| `age` | `age` | s | Track lifetime in scans × 0.1 s, saturating at 25.5 s |
+| `measurement_status` | `measurement_status` | | `0` measured in this update, `2` predicted only |
+| `position_x`, `position_y`, `position_z` | same | m | Vehicle coordinate system (ISO 8855: X forward, Y left, Z up). The mounting offset sets the origin, the rear axle by default. RDI detections are relative to the sensor instead |
+| `orientation_yaw` | `orientation_yaw` | rad | Heading of the track |
+| `bounding_box_length`, `bounding_box_width`, `bounding_box_height` | same | m | Extent |
+| `velocity_x`, `velocity_y` | same | m/s | Track velocity (MotionType `0`, relative) |
+| `movement_status` | `movement_status` | | `0` moving, `1` stopped, `2` stationary |
+| `entity_radar_cross_section` | `radar_cross_section` | dB | Track reflection strength |
+| `num_classifications`, `classifications[]`, `object_grouping_id`, `reference_point`, `position_error_x/y/z`, `velocity_z`, `velocity_error_x/y/z`, `acceleration_x/y/z`, `acceleration_error_x/y/z` | same | | 0 |
+
 ### `AfiStreamMeta` / `AfiWirePayloadFrame`
 
 | Field | `AfiStreamMeta` | `AfiWirePayloadFrame` | Description |
 |-------|:---:|:---:|-------------|
-| `stream` | | ✓ | `AfiStreamKind::kDetection`, `kHealth` or `kPerformance` |
+| `stream` | | ✓ | `AfiStreamKind::kDetection`, `kHealth`, `kPerformance` or `kObjects` (PMOI) |
 | `recv_timestamp_ns` | ✓ | ✓ | Host receive time (steady clock) |
-| `sensor_timestamp_ns`, `message_counter` | | ✓ | ISO23150 Header timestamp and MessageCounter. An interface v1.2.0 RDI chunk carries its Chunk Header MessageCounter and no sensor timestamp |
+| `sensor_timestamp_ns`, `message_counter` | | ✓ | ISO23150 Header timestamp and MessageCounter. An interface v1.2.0 and later RDI chunk carries its Chunk Header MessageCounter and no sensor timestamp |
 | `event_id`, `someip_interface_version` | | ✓ | SOME/IP Event ID and Interface Version: RDI header A and B are `0x8002`, chunk k is `0x8100 + k` (Interface Version 0x02) |
 | `e2e_counter`, `e2e_checked`, `e2e_valid` | ✓ | ✓ | E2E Counter and verdict |
 | `payload` | | ✓ | E2E header plus ISO payload, exactly as reassembled |
@@ -1125,12 +1194,13 @@ C++ codes are the `afi::AfiError` enum in `afi_error.h`. Python constants have t
 | 30500 | TCP | ↔ | | `0x6000 << 16 \| Method ID` | Config API (SOME/IP + JSON; raw binary firmware chunks), Method IDs `0x0010` to `0x00E1` |
 | 30501 | UDP (v1.1.0 and later), TCP (v1.0.x) | → | `0x8001` | `0x60008001` | CSII vehicle input |
 | 30509 | TCP/UDP | ← | `0x8002` | `0x60008002` | RDI point cloud |
-| 30509 | TCP/UDP | ← | `0x8100 + k` | `0x60008100 + k` | RDI chunk k = 0 to 75 (interface v1.2.0) |
+| 30509 | TCP/UDP | ← | `0x8100 + k` | `0x60008100 + k` | RDI chunk k = 0 to 75 (interface v1.2.0 and later) |
 | 30510 | TCP/UDP | ← | `0x8003` | `0x60008003` | SHII health |
 | 30511 | TCP/UDP | ← | `0x8004` | `0x60008004` | SPI performance |
+| 30512 | TCP | ← | `0x8005` | `0x60008005` | PMOI tracked objects (interface v1.3.0; fixed port, one connection) |
 | 30520 | UDP broadcast | ↔ | | (none) | Discovery |
 
-Over TCP (default) the host connects to the sensor's stream port. Over UDP the host binds the stream port. SOME/IP Service ID is `0x6000`. Per 100 ms send slot the radar sends one SHII and one SPI message, and one RDI scan: one message on interface v1.1.0 and v1.0.x, header A, chunk messages and header B on interface v1.2.0.
+Over TCP (default) the host connects to the sensor's stream port. Over UDP the host binds the stream port. SOME/IP Service ID is `0x6000`. Per 100 ms send slot the radar sends one SHII and one SPI message, and one RDI scan: one message on interface v1.1.0 and v1.0.x, header A, chunk messages and header B on interface v1.2.0 and later. Interface v1.3.0 also sends one PMOI message after RDI header A. Port 30512 is fixed: an interface v1.3.0 radar answers `INVALID_PARAM` when `SetNetworkConfig` or `SetStreamDestination` sets any port to 30512.
 
 **Protocol stack (data streams):**
 ```
@@ -1178,7 +1248,7 @@ Over TCP each sensor keeps the default ports, so no offset is needed.
 | A SET returns `kSessionRequired` | Call `EnterMode(kDiagnostic)` before the SET |
 | `SetMode` / `EnterMode` returns `kAccessDenied` | Re-entry, a step back, or the radar is in Programming. Restart the radar |
 | A SET succeeded but nothing changed | Settings apply after `Restart()`; then `ReconnectConfigApi()` |
-| Data streams stopped | The programming mode halts RDI, SHII and SPI until reboot (`GetMode().streams_halted`) |
+| Data streams stopped | The programming mode halts RDI, SHII, SPI and PMOI until reboot (`GetMode().streams_halted`) |
 | Every Config API call returns `kNotInitialized` | `enable_config_api = false`, before `Init()`, or after `Stop()` |
 | Every Config API call returns `kNotSupported` | Interface v1.0.x sensor: `GetInterfaceGeneration() == kV1_0`. Data streams and CSII still work |
 | `kTimeout` / `kDisconnected` on Config API calls | The radar serves one Config API client; close other clients. The next call reconnects |
@@ -1187,6 +1257,8 @@ Over TCP each sensor keeps the default ports, so no offset is needed.
 | E2E warnings in the log | Check `e2e_valid` per frame; `e2e_strict = true` drops failing frames |
 | RDI loss callback reports loss | Over UDP, raise `socket_buffer_size` or use TCP. A gap also counts slots not sent to this host (before the first scan, TCP backlog) |
 | Discovery returns nothing | Same subnet? Pass `bind_ip`; UDP 30520 not firewalled; scan again |
+| The PMOI callback never fires | `has_objects` is `false` in Discovery (interface v1.1.0 or v1.2.0, or the endpoint was not opened on this boot): leave `enable_pmoi` off. Otherwise check `enable_pmoi`, `pmoi_port` = `objects_port`, `pmoi_transport` = `"tcp"`, and that no other client holds the radar's single PMOI connection |
+| A SET returns `kInvalidParam` for a port | Port 30512 is dedicated to PMOI on interface v1.3.0 |
 | Test the receive path without a radar | `python tools/rdi_udp_sender.py 127.0.0.1 30509 50 10` with `sensor_ip = "127.0.0.1"`, `stream_transport = "udp"`, `enable_config_api = false` |
 
 ---
@@ -1195,7 +1267,7 @@ Over TCP each sensor keeps the default ports, so no offset is needed.
 
 ```
 INIT      → sdk.Init(cfg)                          one AfiSdk per sensor
-STREAM    → sdk.RegRecvCallback(cb)                RDI / SHII / SPI (+ AfiStreamMeta) / loss
+STREAM    → sdk.RegRecvCallback(cb)                RDI / SHII / SPI / PMOI (+ AfiStreamMeta) / loss
           → sdk.RegWirePayloadCallback(cb)         E2E header + ISO payload before parsing
 RUN       → sdk.Start()   |   STOP → sdk.Stop()
 CONFIG    → GetX(out) / SetX(in)                   int: kOk or negative AfiError

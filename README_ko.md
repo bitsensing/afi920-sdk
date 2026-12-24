@@ -7,9 +7,9 @@
 ![License](https://img.shields.io/badge/license-BSD--3--Clause-green)
 
 bitsensing **AFI920 4D Imaging Radar**용 C++ 및 Python SDK이다.  
-센서 탐색, RDI/SHII/SPI 데이터 수신, CSII 차량 정보 송신, 접근 모드를 포함한 Config API, 펌웨어 업데이트를 제공한다.
+센서 탐색, RDI/SHII/SPI/PMOI 데이터 수신, CSII 차량 정보 송신, 접근 모드를 포함한 Config API, 펌웨어 업데이트를 제공한다.
 
-> **Version 2.2.0**은 AFI920 인터페이스 v1.2.0(펌웨어 v3.1.2)을 기준으로 하며, 인터페이스 v1.1.0(펌웨어 v3.1.1)과 v1.0.x(펌웨어 3.0.0~3.1.0) 센서의 데이터도 수신한다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)에서 확인한다.
+> **Version 2.3.0**은 PMOI(트래킹 개체)를 추가한 AFI920 인터페이스 v1.3.0(펌웨어 3.1.3, 지원 예정)을 기준으로 하며, 인터페이스 v1.2.0(펌웨어 v3.1.2), v1.1.0(펌웨어 v3.1.1), v1.0.x(펌웨어 3.0.0~3.1.0) 센서의 데이터도 수신한다. 변경 이력은 [CHANGELOG.md](CHANGELOG.md)에서 확인한다.
 
 > **bitsensing** [bitsensing.com](https://bitsensing.com)
 
@@ -20,8 +20,8 @@ bitsensing **AFI920 4D Imaging Radar**용 C++ 및 Python SDK이다.
 - AFI920 고객 통합을 위한 C++ 및 Python 공개 SDK 저장소이다.
 - 센서 탐색, 데이터 수신, 센서 설정, 펌웨어 업데이트의 빠른 시작 절차는 이 README에서 확인한다.
 - 제품 매뉴얼, 인터페이스 명세, 설치 및 운영 상세 가이드는 별도 제공 문서에서 확인한다.
-- 인터페이스 v1.0.x 센서(펌웨어 3.0.0~3.1.0)는 데이터만 지원한다. 인터페이스 v1.2.0 센서는 RDI 헤더·묶음 메시지를 포함하여 지원한다. 세부 범위는 [Firmware Compatibility](#firmware-compatibility)에서 확인한다.
-- `third_party/afi920_interface/src/c`의 프로토콜 인터페이스 헤더는 인터페이스 v1.2.0을 vendoring한 사본이다.
+- 인터페이스 v1.0.x 센서(펌웨어 3.0.0~3.1.0)는 데이터만 지원한다. 인터페이스 v1.2.0 이후 센서는 RDI 헤더·묶음 메시지를 포함하여 지원하며, 인터페이스 v1.3.0 센서는 PMOI도 송신한다. 세부 범위는 [Firmware Compatibility](#firmware-compatibility)에서 확인한다.
+- `third_party/afi920_interface/src/c`의 프로토콜 인터페이스 헤더는 인터페이스 v1.3.0을 vendoring한 사본이다.
 
 ---
 
@@ -131,7 +131,7 @@ SW Version: 3.1.1
 ## Features
 
 - **Discovery**는 UDP 브로드캐스트로 네트워크상의 AFI920 센서를 탐색한다. 응답은 timeout 구간 1회 동안 수집하며, 송신 IP와 시리얼 번호 기준으로 중복을 제거한다.
-- **Data Streaming**은 RDI(Point Cloud), SHII(Health), SPI(Performance)를 TCP 또는 UDP로 실시간 수신한다(C++). Python SDK는 대응하는 파싱 함수를 `afi_sdk.streams`에서 제공한다.
+- **Data Streaming**은 RDI(Point Cloud), SHII(Health), SPI(Performance)를 TCP 또는 UDP로, PMOI(트래킹 개체)를 TCP로 실시간 수신한다(C++). Python SDK는 대응하는 파싱 함수를 `afi_sdk.streams`에서 제공한다.
 - **Vehicle Input (CSII)**은 차량 동역학 정보(속도, 요레이트, 기어 등)를 센서에 송신한다. 인터페이스 v1.1.0 이후는 UDP, v1.0.x는 TCP를 사용한다.
 - **E2E Protection**은 모든 데이터 스트림 메시지와 모든 Config API 요청·응답의 20바이트 E2E 헤더(본문 대상 IEEE 802.3 CRC-32)를 검증한다. 판정 결과는 각 프레임과 함께 전달한다.
 - **Config API**는 TCP 기반 SOME/IP + JSON으로 센서 설정을 조회하고 변경하며, 접근 모드 API(`GetMode`, `SetMode`, `EnterMode`)를 포함한다.
@@ -263,7 +263,7 @@ pip install -e .
 설치 확인 명령은 다음과 같다.
 ```bash
 python -c "import afi_sdk; print(afi_sdk.__version__)"
-# 출력: 2.2.0
+# 출력: 2.3.0
 ```
 
 ---
@@ -277,35 +277,37 @@ python -c "import afi_sdk; print(afi_sdk.__version__)"
 | 30500 | TCP | 호스트 ↔ 센서 | (없음) | Config API (SOME/IP + JSON/raw chunk, Method ID `0x0010`~`0x00E1`) |
 | 30501 | UDP (v1.1.0 이후), TCP (v1.0.x) | 호스트 → 센서 | `0x8001` | CSII (Vehicle Input) |
 | 30509 | TCP/UDP | 센서 → 호스트 | `0x8002` | RDI (Radar Detections / Point Cloud) |
-| 30509 | TCP/UDP | 센서 → 호스트 | `0x8100`–`0x814B` | RDI chunk k = 0~75 (인터페이스 v1.2.0) |
+| 30509 | TCP/UDP | 센서 → 호스트 | `0x8100`–`0x814B` | RDI chunk k = 0~75 (인터페이스 v1.2.0 이후) |
 | 30510 | TCP/UDP | 센서 → 호스트 | `0x8003` | SHII (Sensor Health Information) |
 | 30511 | TCP/UDP | 센서 → 호스트 | `0x8004` | SPI (Sensor Performance Information) |
+| 30512 | TCP | 센서 → 호스트 | `0x8005` | PMOI (Potentially Moving Object Interface, 인터페이스 v1.3.0, 고정 포트, 연결 1개) |
 | 30520 | UDP | 호스트 ↔ 센서 | (없음) | Discovery (Broadcast) |
 
-> **참고** 기본 데이터 스트림 전송 방식은 TCP이며, 호스트가 센서의 스트림 포트로 접속한다. UDP에서는 호스트가 스트림 포트를 bind하고, 송신 주소가 `sensor_ip`인 datagram만 수신한다. `stream_transport`로 전체 기본값을 지정하고, `rdi_transport`, `shi_transport`, `spi_transport`로 스트림별 값을 덮어쓴다. 이 값은 센서에 설정된 송신 프로토콜(`GetNetworkConfig`)과 일치해야 한다. CSII는 인터페이스 v1.1.0 이후에서 UDP, v1.0.x에서 TCP를 사용한다. SDK는 센서의 인터페이스 세대로 CSII 전송 방식을 정하며, `csii_transport`로 이 선택을 덮어쓴다.
+> **참고** 기본 데이터 스트림 전송 방식은 TCP이며, 호스트가 센서의 스트림 포트로 접속한다. UDP에서는 호스트가 스트림 포트를 bind하고, 송신 주소가 `sensor_ip`인 datagram만 수신한다. `stream_transport`로 전체 기본값을 지정하고, `rdi_transport`, `shi_transport`, `spi_transport`로 스트림별 값을 덮어쓴다. 이 값은 센서에 설정된 송신 프로토콜(`GetNetworkConfig`)과 일치해야 한다. CSII는 인터페이스 v1.1.0 이후에서 UDP, v1.0.x에서 TCP를 사용한다. SDK는 센서의 인터페이스 세대로 CSII 전송 방식을 정하며, `csii_transport`로 이 선택을 덮어쓴다. PMOI는 `stream_transport` 값과 관계없이 TCP 30512를 사용한다(`pmoi_transport`, 기본값 `"tcp"`). 이 포트는 고정이며, 인터페이스 v1.3.0 레이더는 `SetNetworkConfig` 또는 `SetStreamDestination`이 포트를 30512로 지정하면 `INVALID_PARAM`으로 응답한다.
 
-> **E2E Protection** RDI/SHII/SPI/CSII 메시지와 Config API 요청·응답은 모두 20바이트 E2E 헤더(CRC 상위 0, CRC-32, Length, Counter, Data ID, Big-endian)를 포함한다. CRC는 본문만 보호하며, CRC 필드가 0인 메시지는 통과로 판정하지 않는다. 인터페이스는 검증 실패 메시지의 처분을 호스트에 맡긴다(Interface Overview §3.2.5). SDK는 기본 설정에서 경고 로그를 기록하고, 프레임을 판정 결과와 함께 전달한다. 판정 결과는 `AfiRdiFrame`, `AfiStreamMeta`, `AfiWirePayloadFrame`의 `e2e_counter`, `e2e_checked`, `e2e_valid`에 담긴다. `validate_e2e`는 데이터 스트림 검증의 사용 여부를 정하며, `e2e_strict = true`이면 검증 실패 프레임을 폐기한다. 검증에 실패한 Config API 응답도 호출자에게 반환하며, 그 판정 결과는 `GetLastSensorResult().e2e_ok`에서 확인한다. 인터페이스 v1.0.x 센서는 앞 8바이트에 Length, Counter, Data ID, 본문에 대한 CRC-64/XZ를 둔다. SDK는 수신 시 이 CRC를 허용하며, 송신 측 세대를 `generation`으로 알린다.
+> **E2E Protection** RDI/SHII/SPI/PMOI/CSII 메시지와 Config API 요청·응답은 모두 20바이트 E2E 헤더(CRC 상위 0, CRC-32, Length, Counter, Data ID, Big-endian)를 포함한다. CRC는 본문만 보호하며, CRC 필드가 0인 메시지는 통과로 판정하지 않는다. 인터페이스는 검증 실패 메시지의 처분을 호스트에 맡긴다(Interface Overview §3.2.5). SDK는 기본 설정에서 경고 로그를 기록하고, 프레임을 판정 결과와 함께 전달한다. 판정 결과는 `AfiRdiFrame`, `AfiStreamMeta`, `AfiWirePayloadFrame`의 `e2e_counter`, `e2e_checked`, `e2e_valid`에 담긴다. `validate_e2e`는 데이터 스트림 검증의 사용 여부를 정하며, `e2e_strict = true`이면 검증 실패 프레임을 폐기한다. 검증에 실패한 Config API 응답도 호출자에게 반환하며, 그 판정 결과는 `GetLastSensorResult().e2e_ok`에서 확인한다. 인터페이스 v1.0.x 센서는 앞 8바이트에 Length, Counter, Data ID, 본문에 대한 CRC-64/XZ를 둔다. SDK는 수신 시 이 CRC를 허용하며, 송신 측 세대를 `generation`으로 알린다.
 
 ---
 
 ## Firmware Compatibility
 
-SDK는 인터페이스 v1.0.x(펌웨어 3.0.0~3.1.0), v1.1.0(펌웨어 3.1.1), v1.2.0(펌웨어 3.1.2) 센서의 데이터를 수신한다. Config API와 펌웨어 업데이트는 인터페이스 v1.1.0 이후에서 동작한다.
+SDK는 인터페이스 v1.0.x(펌웨어 3.0.0~3.1.0), v1.1.0(펌웨어 3.1.1), v1.2.0(펌웨어 3.1.2), v1.3.0(펌웨어 3.1.3) 센서의 데이터를 수신한다. Config API와 펌웨어 업데이트는 인터페이스 v1.1.0 이후에서 동작한다. 인터페이스 v1.3.0은 v1.2.0의 모든 기능에 PMOI를 더한다.
 
-| 기능 | 인터페이스 v1.2.0 (FW 3.1.2) | 인터페이스 v1.1.0 (FW 3.1.1) | 인터페이스 v1.0.x (FW 3.0.0~3.1.0) |
-|------|-------------------|------------------------------|-------------------------------------|
-| Discovery | 지원 (`if_version`) | 지원 | 지원 |
-| RDI 수신 | 헤더·묶음 메시지, 스캔마다 `AfiRdiFrame` 1개 | 스캔마다 메시지 1개 | 스캔마다 메시지 1개 |
-| SHII, SPI 수신 | 지원 | 지원 | 지원 (E2E CRC-64/XZ 허용) |
-| CSII | UDP 30501 | UDP 30501 | TCP 30501 |
-| Config API | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
-| 펌웨어 업데이트 | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
+| 기능 | 인터페이스 v1.3.0 (FW 3.1.3) | 인터페이스 v1.2.0 (FW 3.1.2) | 인터페이스 v1.1.0 (FW 3.1.1) | 인터페이스 v1.0.x (FW 3.0.0~3.1.0) |
+|------|----------------------------------|-------------------|------------------------------|-------------------------------------|
+| Discovery | 지원 (`if_version`, `objects_*`) | 지원 (`if_version`) | 지원 | 지원 |
+| RDI 수신 | 헤더·묶음 메시지, 스캔마다 `AfiRdiFrame` 1개 | 헤더·묶음 메시지, 스캔마다 `AfiRdiFrame` 1개 | 스캔마다 메시지 1개 | 스캔마다 메시지 1개 |
+| SHII, SPI 수신 | 지원 | 지원 | 지원 | 지원 (E2E CRC-64/XZ 허용) |
+| PMOI 수신 | Discovery가 `objects_port`를 보고할 때 TCP 30512 | 송신하지 않음 | 송신하지 않음 | FW 3.1.0: Discovery가 `objects_port`를 보고할 때 |
+| CSII | UDP 30501 | UDP 30501 | UDP 30501 | TCP 30501 |
+| Config API | 지원 | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
+| 펌웨어 업데이트 | 지원 | 지원 | 지원 | `kNotSupported` / `NOT_SUPPORTED`, 송신하지 않음 |
 
-인터페이스 v1.2.0은 RDI 스캔 하나를 헤더 A, 묶음 메시지, 헤더 B로 나누어 송신한다(SOME/IP Interface Version 0x02, Event `0x8002`와 `0x8100`~`0x814B`, Event마다 별도 E2E Data ID). SDK는 E2E Counter를 기준으로 이 메시지를 스캔 하나의 `AfiRdiFrame`으로 조립한다(Interface Overview §3.2.3). 따라서 RDI 콜백은 모든 세대에서 같은 형식의 프레임을 받는다. 묶음이 빠진 스캔은 도착한 검출만으로 전달하며, `chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`가 그 상태를 표시한다. 헤더 메시지를 하나도 받지 못한 스캔은 폐기한다. payload 콜백은 모든 메시지를 `event_id`, `someip_interface_version`과 함께 받는다. Python 수신부는 `streams.RdiStreamDecoder`를 사용하며, 이 클래스는 스캔마다 `parse_rdi_frame`으로 해석하는 단일 메시지 형식 RDI payload를 반환한다.
+인터페이스 v1.2.0 이후는 RDI 스캔 하나를 헤더 A, 묶음 메시지, 헤더 B로 나누어 송신한다(SOME/IP Interface Version 0x02, Event `0x8002`와 `0x8100`~`0x814B`, Event마다 별도 E2E Data ID). SDK는 E2E Counter를 기준으로 이 메시지를 스캔 하나의 `AfiRdiFrame`으로 조립한다(Interface Overview §3.2.3). 따라서 RDI 콜백은 모든 세대에서 같은 형식의 프레임을 받는다. 묶음이 빠진 스캔은 도착한 검출만으로 전달하며, `chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`가 그 상태를 표시한다. 헤더 메시지를 하나도 받지 못한 스캔은 폐기한다. payload 콜백은 모든 메시지를 `event_id`, `someip_interface_version`과 함께 받는다. Python 수신부는 `streams.RdiStreamDecoder`를 사용하며, 이 클래스는 스캔마다 `parse_rdi_frame`으로 해석하는 단일 메시지 형식 RDI payload를 반환한다.
 
-SDK는 Config API 연결을 시작할 때마다 읽기 전용 GetDeviceInfo 요청으로 세대를 판정한다. 응답의 `if_version` 키는 v1.2.0 이후 세대를 표시한다. Config API를 끈 구성에서는 E2E 검증을 통과한 스트림 프레임으로 판정한다. 판정 결과는 `GetInterfaceGeneration()`(C++)과 `interface_generation`(Python)에서 확인한다. Discovery는 센서별 세대를 `AfiSensorInfo::generation`과 Python `_interface_generation` 키로 보고한다. v1.0.x 센서에서는 이 요청 직후 Config API 연결을 닫고, 이후의 Config API 호출을 송신하지 않고 반환한다. v1.0.x 센서는 해석하지 못한 v1.1.0 요청 가운데 Restart, ResetAllSettings 같은 일부 요청을 실행한다.
+SDK는 Config API 연결을 시작할 때마다 읽기 전용 GetDeviceInfo 요청으로 세대를 판정한다. 응답의 `if_version` 키는 v1.2.0 이후 세대를 표시하며, SDK는 이 세대를 `kV1_2`로 보고한다(인터페이스 v1.3.0 센서 포함). Config API를 끈 구성에서는 E2E 검증을 통과한 스트림 프레임으로 판정한다. 판정 결과는 `GetInterfaceGeneration()`(C++)과 `interface_generation`(Python)에서 확인한다. Discovery는 센서별 세대를 `AfiSensorInfo::generation`과 Python `_interface_generation` 키로 보고한다. v1.0.x 센서에서는 이 요청 직후 Config API 연결을 닫고, 이후의 Config API 호출을 송신하지 않고 반환한다. v1.0.x 센서는 해석하지 못한 v1.1.0 요청 가운데 Restart, ResetAllSettings 같은 일부 요청을 실행한다.
 
-스트림 layout은 v1.0.x와 v1.1.0에서 같다. SDK는 모든 값을 변환하지 않고 전달하며, 아래 필드는 v1.0.x에서 의미가 다르다. 세대는 payload ISO23150 Header의 인터페이스 버전(`1.0.0`, `1.1.0` 또는 `1.2.0`)으로 구분한다.
+스트림 layout은 v1.0.x와 v1.1.0에서 같다. SDK는 모든 값을 변환하지 않고 전달하며, 아래 필드는 v1.0.x에서 의미가 다르다. 세대는 payload ISO23150 Header의 인터페이스 버전(`1.0.0`, `1.1.0`, `1.2.0` 또는 `1.3.0`)으로 구분한다.
 
 | 필드 | 인터페이스 v1.0.x | 인터페이스 v1.1.0 |
 |------|-------------------|-------------------|
@@ -318,7 +320,7 @@ SDK는 Config API 연결을 시작할 때마다 읽기 전용 GetDeviceInfo 요�
 | SHII 입력 신호 상태 | 1개 | 4개 |
 | E2E Counter | 스트림별, TCP 연결마다 1부터 증가 | RDI, SHII, SPI가 공유하는 송신 주기 |
 
-인터페이스 v1.2.0에서 RDI 모호성 구간은 프레임마다 산출한다(`radial_velocity_begin` −17.21~−12.05 m/s, `radial_velocity_end` 12.05~17.21 m/s, 첫 산출 프레임 전에는 ±17.21 m/s). `relative_velocity_radial`은 모호성을 해소한 값이므로 이 구간 밖의 값일 수 있다. `existence_probability`는 1~100이며, 90~100은 실물, 70~89는 고스트 의심, 50~69는 고스트 유력, 1~49는 고스트를 뜻한다. 98, 97, 95, 93은 각각 거리, 각도, 거리·각도, 속도 형상추정점을 표시한다.
+인터페이스 v1.2.0 이후에서 RDI 모호성 구간은 프레임마다 산출한다(`radial_velocity_begin` −17.21~−12.05 m/s, `radial_velocity_end` 12.05~17.21 m/s, 첫 산출 프레임 전에는 ±17.21 m/s). `relative_velocity_radial`은 모호성을 해소한 값이므로 이 구간 밖의 값일 수 있다. `existence_probability`는 1~100이며, 90~100은 실물, 70~89는 고스트 의심, 50~69는 고스트 유력, 1~49는 고스트를 뜻한다. 98, 97, 95, 93은 각각 거리, 각도, 거리·각도, 속도 형상추정점을 표시한다.
 
 ---
 
@@ -380,7 +382,7 @@ elif sdk.set_range_mode(RangeMode.LONG_RANGE) == OK:
 
 ### 펌웨어 업데이트
 
-펌웨어 업데이트 연쇄는 프로그래밍 접근 모드에서 수행하며, 이 모드는 재부팅 전까지 RDI/SHII/SPI 송출을 정지한다.
+펌웨어 업데이트 연쇄는 프로그래밍 접근 모드에서 수행하며, 이 모드는 재부팅 전까지 RDI/SHII/SPI/PMOI 송출을 정지한다.
 
 **업데이트 도메인**
 
@@ -424,7 +426,7 @@ Python SDK는 같은 숫자 값을 사용한다(`OK`, `NOT_INITIALIZED`, `CONNEC
 |----------|------|
 | `sample_discovery` | 네트워크에서 센서 탐색 |
 | `sample_pointcloud` | RDI Point Cloud 데이터 수신 |
-| `sample_data_stream` | RDI/SHII/SPI 데이터 동시 수신 |
+| `sample_data_stream` | RDI/SHII/SPI 데이터 동시 수신, Discovery가 종단을 보고하면 PMOI도 수신 |
 | `sample_config` | 센서 설정 조회 |
 | `sample_multi_sensor` | 다중 센서 데이터 수신 |
 | `set_stream_destination` | RDI/SHII/SPI 스트림 목적지 설정 후 재시작으로 적용 |
@@ -438,7 +440,7 @@ Python SDK는 같은 숫자 값을 사용한다(`OK`, `NOT_INITIALIZED`, `CONNEC
 |----------|------|
 | `sample_discovery.py` | 네트워크에서 센서 탐색 |
 | `sample_pointcloud.py` | RDI Point Cloud 데이터 수신. 센서에 저장된 detection protocol이 전송 방식 인자(기본 `tcp`)와 다르면 인자 값을 저장(Diagnostic 모드, NVM)하고 센서를 재시작한다 |
-| `sample_data_stream.py` | RDI/SHII/SPI 데이터 동시 수신 |
+| `sample_data_stream.py` | RDI/SHII/SPI 데이터 동시 수신, Discovery가 종단을 보고하면 PMOI도 수신 |
 | `sample_config.py` | 센서 설정 조회. `--write`를 지정하면 동일 값을 재기록한다 |
 | `sample_multi_sensor.py` | 다중 센서 데이터 포트 설정 |
 | `set_yaw_90.py` | 장착 yaw 기록 후 재시작으로 적용 |
@@ -464,7 +466,7 @@ TCP(기본값)에서는 각 인스턴스가 자기 센서의 IP로 접속하므�
 | 센서 3 | 30709 | 30710 | 30711 |
 | 센서 4 | 30809 | 30810 | 30811 |
 
-각 센서의 목적지는 진단 접근 모드에서 `SetStreamDestination` 또는 `SetNetworkConfig`로 기록한 뒤 센서를 재시작한다. 같은 포트를 해당 인스턴스의 `AfiSdkConfig`(`rdi_port`, `shi_port`, `spi_port`)에도 지정한다.
+각 센서의 목적지는 진단 접근 모드에서 `SetStreamDestination` 또는 `SetNetworkConfig`로 기록한 뒤 센서를 재시작한다. 같은 포트를 해당 인스턴스의 `AfiSdkConfig`(`rdi_port`, `shi_port`, `spi_port`)에도 지정한다. PMOI는 각 센서 IP로 접속하는 TCP이므로 모든 센서가 포트 30512를 유지한다.
 
 다중 센서 예제는 [`sample_multi_sensor.cpp`](examples/cpp/sample_multi_sensor.cpp)와 [`sample_multi_sensor.py`](python/examples/sample_multi_sensor.py)에서 확인한다.
 
@@ -496,9 +498,11 @@ pip install pytest
 ./test/test_discovery
 ./test/test_config_api 192.168.10.150
 ./test/test_data_receive 192.168.10.150 60
+./test/test_data_receive 192.168.10.150 60 tcp pmoi
 python ../test/test_live_conformance.py 192.168.10.150 --duration 30
 ```
 
+- `test_data_receive`는 RDI, SHII, SPI를 점검하며, `pmoi`를 지정하면 E2E 검증을 통과한 PMOI 프레임도 요구한다(인터페이스 v1.3.0, TCP). `pmoiudp`는 `objects_protocol` `"udp"`를 보고하는 인터페이스 v1.0.x 센서의 PMOI를 UDP로 수신한다.
 - `test_config_api`는 GET 요청만 송신한다. `--write`를 지정하면 진단 접근 모드에 진입하여 같은 값을 다시 기록한다. 모든 기록은 NVM에 저장되며, 레이더는 재부팅 전까지 진단 모드를 유지한다.
 - `test_live_conformance.py`는 읽기 전용이며 SET, Restart, 펌웨어, 접근 모드 요청을 송신하지 않는다. `--skip-csii`는 CSII 항목을 건너뛴다. 종료 코드 0은 모든 센서에서 모든 점검을 통과했음을 뜻한다.
 
@@ -526,11 +530,13 @@ python ../test/test_live_firmware.py 192.168.10.150 --images DIR --fw-hash <hash
 
 | 구조체 | 설명 |
 |--------|------|
-| `AfiRdiFrame` | SDK 콜백에서 전달되는 RDI 프레임, E2E 판정(`e2e_counter`, `e2e_checked`, `e2e_valid`)과 송신 측 `generation`, 인터페이스 v1.2.0의 chunk 수(`chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`) 포함 |
+| `AfiRdiFrame` | SDK 콜백에서 전달되는 RDI 프레임, E2E 판정(`e2e_counter`, `e2e_checked`, `e2e_valid`)과 송신 측 `generation`, 인터페이스 v1.2.0 이후의 chunk 수(`chunk_count`, `chunks_received`, `announced_detections`, `IsComplete()`) 포함 |
 | `bts_rdi_detection_t` | 개별 detection(51바이트), 위치·속도·측정 오차 포함 |
 | `bts_shi_message_t` | 센서 상태 정보 (가변 길이) |
 | `bts_spi_message_t` | 센서 성능 정보 |
-| `AfiStreamMeta` | SHII/SPI 콜백 오버로드에 전달되는 수신 시각과 E2E 판정 |
+| `AfiPmoiFrame` | SDK 콜백에서 전달되는 PMOI 프레임(`bts_pmoi_message_t`와 SDK 소유 개체 저장소) |
+| `bts_pmoi_object_t` | 트래킹 개체(116바이트), 위치·방향·bounding box·속도·이동 상태·RCS 포함 |
+| `AfiStreamMeta` | SHII/SPI/PMOI 콜백 오버로드에 전달되는 수신 시각과 E2E 판정 |
 | `AfiWirePayloadFrame` | 타입별 파싱 전에 전달되는 재조립 스트림 payload |
 | `AfiVehicleInput` | `SendVehicleInput`(CSII)으로 센서에 송신하는 차량 동역학 정보, `sensor_id` 기본값 1 |
 | `AfiModeStatus` | 접근 모드, 현재 모드 유지 시간, 데이터 스트림 정지 여부 |
@@ -551,9 +557,9 @@ python ../test/test_live_firmware.py 192.168.10.150 --images DIR --fw-hash <hash
 | `object_id_reference` | `uint16_t` | 연계 Object ID (예약) |
 | `position_*_error`, `relative_velocity_radial_error` | `float` | 측정 오차 (거리/수평각/수직각/속도) |
 
-인터페이스 v1.2.0(펌웨어 v3.1.2)은 한 스캔을 header 메시지와 최대 27개 detection의 chunk 메시지로 송신하며, 각 메시지는 datagram 하나에 담기고 스캔당 최대 2048개이다. 인터페이스 v1.1.0과 v1.0.x는 스캔당 메시지 하나(36바이트 헤더 + detection당 51바이트)로 최대 **8192개 detection**을 송신하며, 펌웨어 v3.1.1은 최대 2048개를 송신한다. UDP에서는 이 메시지를 SOME/IP-TP로 분할하며 SDK가 자동으로 재조립한다. TCP는 완전한 SOME/IP 프레임 하나로 수신한다.
+인터페이스 v1.2.0 이후는 한 스캔을 header 메시지와 최대 27개 detection의 chunk 메시지로 송신하며, 각 메시지는 datagram 하나에 담기고 스캔당 최대 2048개이다. 인터페이스 v1.1.0과 v1.0.x는 스캔당 메시지 하나(36바이트 헤더 + detection당 51바이트)로 최대 **8192개 detection**을 송신하며, 펌웨어 v3.1.1은 최대 2048개를 송신한다. UDP에서는 이 메시지를 SOME/IP-TP로 분할하며 SDK가 자동으로 재조립한다. TCP는 완전한 SOME/IP 프레임 하나로 수신한다.
 
-> **중요** callback으로 받은 frame 참조는 callback 실행 중에만 유효하다. `AfiRdiFrame` 전체를 복사하면 복사본이 vector를 소유하고 C payload 포인터를 다시 연결하므로 안전하다. 공개 storage vector를 직접 resize하거나 교체한 경우에는 `RebindStorage()`를 호출한다.
+> **중요** callback으로 받은 frame 참조는 callback 실행 중에만 유효하다. `AfiRdiFrame` 또는 `AfiPmoiFrame` 전체를 복사하면 복사본이 vector를 소유하고 C payload 포인터를 다시 연결하므로 안전하다. 공개 storage vector를 직접 resize하거나 교체한 경우에는 `RebindStorage()`를 호출한다.
 
 전체 구조체 정의와 응답 타입은 [docs/api_reference.md](docs/api_reference.md)와 [third_party/afi920_interface/src/c](third_party/afi920_interface/src/c) 헤더에서 확인한다.
 
@@ -565,7 +571,7 @@ python ../test/test_live_firmware.py 192.168.10.150 --images DIR --fw-hash <hash
 AfiSdk
   ├── Discovery
   ├── Config API Client (E2E 요청·응답, 필요 시 재연결)
-  ├── Data Stream Receivers (RDI / SHII / SPI)
+  ├── Data Stream Receivers (RDI / SHII / SPI / PMOI)
   │     ├── E2E Validation (length / Data ID / CRC-32, 판정 결과를 프레임과 함께 전달)
   │     └── Bounded SOME/IP-TP Reassembly (UDP)
   ├── CSII Vehicle Input Sender (Host → Radar, UDP or TCP by generation)
@@ -591,7 +597,7 @@ AfiSdk
 | 설정 SET이 `kSessionRequired` 반환 | 레이더가 진단 접근 모드가 아님 | SET 전에 `EnterMode(kDiagnostic)` 호출 |
 | `SetMode` 또는 `EnterMode`가 `kAccessDenied` 반환 | 재진입, 역방향 전이, 또는 레이더가 프로그래밍 모드 | 레이더를 재시작하여 Normal 모드로 복귀 |
 | SET은 성공했으나 동작이 바뀌지 않음 | 설정은 재시작 후 반영 | `Restart()` 호출 후 `ReconnectConfigApi()` 호출 |
-| 프로그래밍 모드 진입 후 데이터 스트림 정지 | 프로그래밍 모드는 RDI/SHII/SPI 송출을 정지 | 레이더 재시작 |
+| 프로그래밍 모드 진입 후 데이터 스트림 정지 | 프로그래밍 모드는 RDI/SHII/SPI/PMOI 송출을 정지 | 레이더 재시작 |
 | Config API 호출이 `kTimeout` 또는 `kDisconnected` 반환 | `request_timeout_ms` 내 무응답, 연결 소실, 또는 다른 클라이언트가 레이더의 단일 Config API 연결을 점유 | 다음 호출에서 자동 재연결, 다른 Config API 클라이언트 종료 |
 | `kBusy` 반환 | 초당 200건 초과 요청, `GetFaultLog` flash 작업, 기동 후 3초 이내 저장 설정 기록 | 요청 빈도 감축 또는 재시도 |
 | Config API는 동작하지만 데이터가 수신되지 않음 | 스트림 목적지 또는 전송 방식 불일치, 또는 `sensor_ip`가 아닌 주소에서 온 UDP datagram | `GetNetworkConfig`로 목적지 IP/포트/프로토콜 확인 후 `AfiSdkConfig`와 일치 |
