@@ -84,11 +84,11 @@ struct AfiSdkConfig {
     std::string csii_transport;
 
     /// Enable PMOI (Potentially Moving Object Interface, Event 0x8005)
-    /// reception. Set it only when Discovery reports the endpoint
-    /// (AfiSensorInfo::has_objects) and take pmoi_port from objects_port.
-    /// An unavailable PMOI endpoint is logged and disables only PMOI; Init()
+    /// reception. On by default. With TCP PMOI, Init() skips the connect when
+    /// the Config API probe reports an interface older than v1.3.0. An
+    /// unavailable PMOI endpoint is logged and disables only PMOI; Init()
     /// still succeeds for the other streams.
-    bool enable_pmoi = false;
+    bool enable_pmoi = true;
 
     /// PMOI port (Discovery objects_port; the radar listens on TCP 30512)
     uint16_t pmoi_port = 30512;

@@ -61,6 +61,10 @@ public:
     /// Generation the last probe found (kUnknown before a probe answered).
     AfiInterfaceGeneration Generation() const { return generation_.load(); }
 
+    /// Minor number of the `if_version` the last probe read ("1.3.0" -> 3),
+    /// -1 when the sensor did not report one (interface v1.1.0 and older).
+    int IfVersionMinor() const { return if_version_minor_.load(); }
+
     /**
      * @brief Disconnect and forget the endpoint (no reconnect on demand)
      */
@@ -136,6 +140,7 @@ private:
     uint16_t session_id_ = 0;
     uint32_t e2e_counter_ = 0;
     std::atomic<AfiInterfaceGeneration> generation_{AfiInterfaceGeneration::kUnknown};
+    std::atomic<int> if_version_minor_{-1};
     std::mutex mutex_;
 };
 

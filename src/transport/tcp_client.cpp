@@ -117,6 +117,7 @@ int TcpClient::ProbeLocked() {
     }
     if (legacy) {
         generation_.store(AfiInterfaceGeneration::kV1_0);
+        if_version_minor_.store(-1);
         AFI_LOG_WARN("Config API %s:%d: the sensor speaks interface v1.0.x "
                      "(firmware 3.0.0 to 3.1.0); Config API calls return "
                      "kNotSupported without sending", ip_.c_str(), port_);
@@ -125,16 +126,20 @@ int TcpClient::ProbeLocked() {
     }
     // GetDeviceInfo carries if_version from interface v1.2.0 on.
     AfiInterfaceGeneration generation = AfiInterfaceGeneration::kV1_1;
+    int minor = -1;
     const nlohmann::json resp = nlohmann::json::parse(body.begin(), body.end(),
                                                       nullptr, false);
     if (resp.is_object() && resp.contains("data") && resp["data"].is_object()) {
         const auto& data = resp["data"];
         if (data.contains("if_version") && data["if_version"].is_string()) {
-            const AfiInterfaceGeneration g =
-                GenerationFromIfVersion(data["if_version"].get<std::string>());
+            const std::string v = data["if_version"].get<std::string>();
+            const AfiInterfaceGeneration g = GenerationFromIfVersion(v);
             if (g != AfiInterfaceGeneration::kUnknown) generation = g;
+            const size_t dot = v.find('.');
+            if (dot != std::string::npos) minor = std::atoi(v.c_str() + dot + 1);
         }
     }
+    if_version_minor_.store(minor);
     generation_.store(generation);
     return kTcpOk;
 }

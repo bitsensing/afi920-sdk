@@ -99,7 +99,7 @@ TEST(public_api_source_compatibility) {
     CHECK(legacy_config.stream_transport == "udp");
     CHECK(legacy_config.request_timeout_ms == 20);
     CHECK(legacy_config.csii_transport == "udp");
-    CHECK(!legacy_config.enable_pmoi);
+    CHECK(legacy_config.enable_pmoi);
     CHECK(legacy_config.pmoi_port == 30512);
     CHECK(legacy_config.pmoi_transport == "tcp");
 

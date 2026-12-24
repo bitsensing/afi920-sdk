@@ -338,7 +338,7 @@ Python SDK에는 스트리밍 callback이 없다. RDI(30509), SHII(30510), SPI(3
 
 ### PMOI 트래킹 개체 (C++)
 
-인터페이스 v1.3.0 센서는 레이더의 트래킹 개체인 PMOI(Event `0x8005`)를 100 ms마다 TCP 30512로 송신하며, PMOI 연결은 하나만 받는다. 레이더는 해당 부팅에서 PMOI 종단을 연 경우에만 Discovery에 `objects_port`, `objects_protocol`, `objects_ip`를 싣는다. PMOI는 이 경우에만 활성화한다. `pmoi_transport`는 `stream_transport` 값과 관계없이 `"tcp"`를 유지한다.
+인터페이스 v1.3.0 센서는 레이더의 트래킹 개체인 PMOI(Event `0x8005`)를 100 ms마다 TCP 30512로 송신하며, PMOI 연결은 하나만 받는다. 레이더는 해당 부팅에서 PMOI 종단을 연 경우에만 Discovery에 `objects_port`, `objects_protocol`, `objects_ip`를 싣는다. `enable_pmoi`는 기본값이 켜짐이며, 인터페이스가 v1.3.0보다 오래된 센서에서는 Init이 PMOI 접속을 건너뛴다. `pmoi_transport`는 `stream_transport` 값과 관계없이 `"tcp"`를 유지한다.
 
 ```cpp
 afi::AfiSdkConfig cfg;
@@ -1029,7 +1029,7 @@ SDK가 세대를 판정하는 방식은 다음과 같다.
 | `socket_buffer_size` | `16 MiB` | TCP/UDP 수신기의 `SO_RCVBUF` |
 | `connect_timeout_ms` | `5000` | TCP 연결 타임아웃 |
 | `request_timeout_ms` | `5000` | Config API 응답 타임아웃 |
-| `enable_pmoi` | `false` | PMOI 수신. Discovery가 `objects_port`를 보고할 때만 켠다 |
+| `enable_pmoi` | `true` | PMOI 수신. 인터페이스가 v1.3.0보다 오래된 센서에서는 Init이 건너뛰며, 종단을 쓸 수 없으면 PMOI만 꺼진다 |
 | `pmoi_port` | `30512` | PMOI 포트(Discovery `objects_port`) |
 | `pmoi_transport` | `"tcp"` | PMOI 전송 방식이며 `stream_transport`와 독립이다. `"udp"`는 `objects_protocol`을 `"udp"`로 보고하는 인터페이스 v1.0.x 센서를 수신한다 |
 
@@ -1258,7 +1258,7 @@ TCP에서는 각 센서가 기본 포트를 그대로 사용하므로 오프셋�
 | 로그에 E2E 경고 | 프레임별 `e2e_valid`를 확인한다. `e2e_strict = true`는 실패 프레임을 폐기한다 |
 | RDI loss callback이 손실 보고 | UDP에서는 `socket_buffer_size`를 늘리거나 TCP를 사용한다. 공백에는 이 호스트로 송신되지 않은 송신 주기(첫 scan 이전, TCP 적체)도 포함된다 |
 | Discovery가 센서를 찾지 못한다 | 동일 서브넷 여부, `bind_ip` 지정, UDP 30520 방화벽 차단 여부를 확인하고 다시 탐색한다 |
-| PMOI callback이 호출되지 않는다 | Discovery의 `has_objects`가 `false`이면(인터페이스 v1.1.0 또는 v1.2.0, 또는 해당 부팅에서 종단을 열지 않음) `enable_pmoi`를 끈 채 둔다. 그 밖에는 `enable_pmoi`, `pmoi_port` = `objects_port`, `pmoi_transport` = `"tcp"`와 다른 클라이언트가 레이더의 단일 PMOI 연결을 점유하는지 확인한다 |
+| PMOI callback이 호출되지 않는다 | Discovery의 `has_objects`가 `false`이면(인터페이스 v1.1.0 또는 v1.2.0, 또는 해당 부팅에서 종단을 열지 않음) 센서가 PMOI를 송신하지 않는다. 그 밖에는 `enable_pmoi`, `pmoi_port` = `objects_port`, `pmoi_transport` = `"tcp"`와 다른 클라이언트가 레이더의 단일 PMOI 연결을 점유하는지 확인한다 |
 | 포트 SET이 `kInvalidParam`을 반환한다 | 인터페이스 v1.3.0에서 포트 30512는 PMOI 전용이다 |
 | 레이더 없이 수신 경로 시험 | `python tools/rdi_udp_sender.py 127.0.0.1 30509 50 10`을 실행하고 `sensor_ip = "127.0.0.1"`, `stream_transport = "udp"`, `enable_config_api = false`로 수신한다 |
 

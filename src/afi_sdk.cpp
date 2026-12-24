@@ -349,7 +349,22 @@ int AfiSdk::Impl::Init(const AfiSdkConfig& config) {
     // sensors only. An unavailable PMOI endpoint disables only PMOI; Init
     // continues so the other streams are received.
     pmoi_active_ = false;
-    if (config_.enable_pmoi) {
+    // TCP PMOI exists from interface v1.3.0 on. A sensor whose probed
+    // interface is older drops the SYN to 30512, so the connect would hold
+    // Init for connect_timeout_ms; skip it. An unknown interface (Config API
+    // off or not answering) still tries.
+    bool pmoi_skip = false;
+    if (config_.enable_pmoi && pmoi_use_tcp_) {
+        const AfiInterfaceGeneration g = tcp_client_.Generation();
+        const int minor = tcp_client_.IfVersionMinor();
+        if (g == AfiInterfaceGeneration::kV1_0 || g == AfiInterfaceGeneration::kV1_1 ||
+            (g == AfiInterfaceGeneration::kV1_2 && minor >= 0 && minor < 3)) {
+            AFI_LOG_INFO("Sensor interface does not send PMOI over TCP (needs v1.3.0); "
+                         "PMOI not opened");
+            pmoi_skip = true;
+        }
+    }
+    if (config_.enable_pmoi && !pmoi_skip) {
         if (pmoi_use_tcp_) {
             pmoi_tcp_ = std::make_unique<TcpStreamClient>();
             if (pmoi_tcp_->Open(config_.sensor_ip, config_.pmoi_port,

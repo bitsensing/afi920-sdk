@@ -338,7 +338,7 @@ Use `E2E_DATA_ID_RDI`, `E2E_DATA_ID_SHII`, `E2E_DATA_ID_SPI` and `E2E_DATA_ID_PM
 
 ### PMOI Tracked Objects (C++)
 
-Interface v1.3.0 sensors send PMOI (Event `0x8005`), the radar's tracked objects, every 100 ms over TCP 30512 and accept one PMOI connection. The radar reports `objects_port`, `objects_protocol` and `objects_ip` in Discovery only when it opened the PMOI endpoint on that boot. Enable PMOI only then. `pmoi_transport` stays `"tcp"` whatever `stream_transport` says.
+Interface v1.3.0 sensors send PMOI (Event `0x8005`), the radar's tracked objects, every 100 ms over TCP 30512 and accept one PMOI connection. The radar reports `objects_port`, `objects_protocol` and `objects_ip` in Discovery only when it opened the PMOI endpoint on that boot. `enable_pmoi` is on by default; Init skips the PMOI connect on a sensor whose interface is older than v1.3.0. `pmoi_transport` stays `"tcp"` whatever `stream_transport` says.
 
 ```cpp
 afi::AfiSdkConfig cfg;
@@ -1029,7 +1029,7 @@ On interface v1.2.0 and later the RDI ambiguity domain is computed per frame (`r
 | `socket_buffer_size` | `16 MiB` | `SO_RCVBUF` for TCP and UDP receivers |
 | `connect_timeout_ms` | `5000` | TCP connect timeout |
 | `request_timeout_ms` | `5000` | Config API response timeout |
-| `enable_pmoi` | `false` | Receive PMOI. Set it only when Discovery reports `objects_port` |
+| `enable_pmoi` | `true` | Receive PMOI. Init skips it on sensors whose interface is older than v1.3.0; an unavailable endpoint disables only PMOI |
 | `pmoi_port` | `30512` | PMOI port (Discovery `objects_port`) |
 | `pmoi_transport` | `"tcp"` | PMOI transport, independent of `stream_transport`. `"udp"` receives an interface v1.0.x sensor that reports `objects_protocol` `"udp"` |
 
@@ -1257,7 +1257,7 @@ Over TCP each sensor keeps the default ports, so no offset is needed.
 | E2E warnings in the log | Check `e2e_valid` per frame; `e2e_strict = true` drops failing frames |
 | RDI loss callback reports loss | Over UDP, raise `socket_buffer_size` or use TCP. A gap also counts slots not sent to this host (before the first scan, TCP backlog) |
 | Discovery returns nothing | Same subnet? Pass `bind_ip`; UDP 30520 not firewalled; scan again |
-| The PMOI callback never fires | `has_objects` is `false` in Discovery (interface v1.1.0 or v1.2.0, or the endpoint was not opened on this boot): leave `enable_pmoi` off. Otherwise check `enable_pmoi`, `pmoi_port` = `objects_port`, `pmoi_transport` = `"tcp"`, and that no other client holds the radar's single PMOI connection |
+| The PMOI callback never fires | `has_objects` is `false` in Discovery (interface v1.1.0 or v1.2.0, or the endpoint was not opened on this boot): the sensor does not send PMOI. Otherwise check `enable_pmoi`, `pmoi_port` = `objects_port`, `pmoi_transport` = `"tcp"`, and that no other client holds the radar's single PMOI connection |
 | A SET returns `kInvalidParam` for a port | Port 30512 is dedicated to PMOI on interface v1.3.0 |
 | Test the receive path without a radar | `python tools/rdi_udp_sender.py 127.0.0.1 30509 50 10` with `sensor_ip = "127.0.0.1"`, `stream_transport = "udp"`, `enable_config_api = false` |
 

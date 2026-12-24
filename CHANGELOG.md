@@ -21,8 +21,10 @@ v2.2.0. Source compatible with v2.2.0.
   and v1.2.0 sensors do not send PMOI.
 - **Discovery** — `AfiSensorInfo::has_objects`, `objects_port`,
   `objects_protocol` and `objects_ip`. The radar reports the keys only when
-  it opened the PMOI endpoint on that boot; enable PMOI only then.
-- **C++ API** — `AfiSdkConfig::enable_pmoi`, `pmoi_port` (default 30512) and
+  it opened the PMOI endpoint on that boot.
+- **C++ API** — `AfiSdkConfig::enable_pmoi` (default `true`; `Init()` skips
+  the TCP connect when the sensor reports an interface older than v1.3.0),
+  `pmoi_port` (default 30512) and
   `pmoi_transport` (default `"tcp"`, independent of `stream_transport`);
   `RegRecvCallback(const AfiPmoiFrame&)` and
   `RegRecvCallback(const AfiPmoiFrame&, const AfiStreamMeta&)`, the latter

@@ -47,7 +47,7 @@ Per 100 ms send slot the sensor sends one SHII and one SPI message, and one RDI 
 PMOI on interface v1.3.0:
 
 - The sensor listens on TCP 30512 and accepts one PMOI connection; it refuses further connections. The port is fixed and not configurable: the sensor answers `INVALID_PARAM` (`kInvalidParam`) when `SetNetworkConfig` or `SetStreamDestination` sets any port to 30512.
-- Discovery carries `objects_port` (30512), `objects_protocol` (`"tcp"`) and `objects_ip` (the `host_ip` value) only when the sensor opened the PMOI endpoint on that boot. Enable PMOI only then (`AfiSensorInfo::has_objects`).
+- Discovery carries `objects_port` (30512), `objects_protocol` (`"tcp"`) and `objects_ip` (the `host_ip` value) only when the sensor opened the PMOI endpoint on that boot. `enable_pmoi` is on by default; Init skips the PMOI connect on a sensor whose interface is older than v1.3.0 (`AfiSensorInfo::has_objects` reports the endpoint).
 - The E2E Counter is the send slot shared with RDI, SHII and SPI.
 - PMOI halts with RDI (programming mode, FaultMode). During a halt the sensor keeps the connection open and sends no PMOI message.
 - When the host does not drain the connection for more than 10 consecutive send slots (the previous message not yet sent or the send buffer full), the sensor resets it, and the SDK reconnects with its TCP backoff.
@@ -474,7 +474,7 @@ The frame or message reference passed to a callback is valid only during the cal
 | `connect_timeout_ms` | `int` | `5000` | TCP connect timeout (ms) |
 | `request_timeout_ms` | `int` | `5000` | Config API response timeout (ms) |
 | `csii_transport` | `string` | empty | CSII transport. Empty picks it from the interface generation (UDP on v1.1.0 and later, TCP on v1.0.x, UDP while unknown); `"udp"` or `"tcp"` forces one |
-| `enable_pmoi` | `bool` | `false` | Receive PMOI. Set it only when Discovery reports `objects_port` (`AfiSensorInfo::has_objects`) |
+| `enable_pmoi` | `bool` | `true` | Receive PMOI. With TCP PMOI, Init skips the connect when the Config API probe reports an interface older than v1.3.0; an unavailable endpoint disables only PMOI |
 | `pmoi_port` | `uint16_t` | `30512` | PMOI port (Discovery `objects_port`) |
 | `pmoi_transport` | `string` | `"tcp"` | PMOI transport, independent of `stream_transport`. `"udp"` receives an interface v1.0.x sensor that reports `objects_protocol` `"udp"`; empty uses `stream_transport` |
 
