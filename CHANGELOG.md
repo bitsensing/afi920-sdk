@@ -6,7 +6,7 @@ All notable changes to the AFI920 SDK will be documented in this file.
 
 ## v2.3.0 — Interface v1.3.0 and PMOI
 
-Release tracking the AFI920 interface v1.3.0 (sensor firmware 3.1.3, planned),
+Release tracking the AFI920 interface v1.3.0 (sensor firmware: future release, TBD),
 which adds PMOI. Sensors on interface v1.2.0 (firmware v3.1.2), v1.1.0
 (firmware v3.1.1) and v1.0.x (firmware 3.0.0 to 3.1.0) are supported as in
 v2.2.0. Source compatible with v2.2.0.

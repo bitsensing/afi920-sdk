@@ -4,7 +4,7 @@
 |------|-------|
 | Audience | AI coding assistants, LLM-driven automation, and engineers who need the shortest path from a bitsensing AFI920 4D imaging radar to working code |
 | SDK version | 2.3.0 (C++ and Python) |
-| Sensor interface | AFI920 interface v1.3.0 (firmware 3.1.3 planned, adds PMOI), v1.2.0 (firmware v3.1.2) and v1.1.0 (firmware v3.1.1). Interface v1.0.x (firmware 3.0.0 to 3.1.0) is supported for data only, see [section 13](#13-interface-v10x-compatibility) |
+| Sensor interface | AFI920 interface v1.3.0 (firmware: future release, TBD; adds PMOI), v1.2.0 (firmware v3.1.2) and v1.1.0 (firmware v3.1.1). Interface v1.0.x (firmware 3.0.0 to 3.1.0) is supported for data only, see [section 13](#13-interface-v10x-compatibility) |
 | License | BSD-3-Clause |
 | Full API reference | [docs/api_reference.md](docs/api_reference.md) |
 
@@ -964,11 +964,11 @@ for idx, ip in enumerate(["192.168.10.150", "192.168.10.151"]):
 
 ## 13. Interface v1.0.x Compatibility
 
-The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware 3.1.3). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
+The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware: future release, TBD). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
 
 Interface v1.2.0 and later send one RDI scan as header A, chunk messages and header B (SOME/IP Interface Version 0x02; Events `0x8002` and `0x8100` to `0x814B`, one E2E Data ID per Event). The SDK assembles them into one `AfiRdiFrame` per scan by the E2E Counter (Interface Overview §3.2.3), so an RDI callback receives the same frame from every generation. A scan with missing chunks is delivered with the detections that arrived: `chunk_count`, `chunks_received`, `announced_detections` and `IsComplete()` report it, and a scan without any header message is dropped. The payload callback receives every message with its `event_id` and `someip_interface_version`. Python receivers use `streams.RdiStreamDecoder`, which returns one single-message RDI payload per scan for `parse_rdi_frame`.
 
-| Function | Interface v1.3.0 (FW 3.1.3) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
+| Function | Interface v1.3.0 (FW TBD) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
 |----------|---------------------------------|------------------|-----------------------------|--------------------------------------|
 | Discovery | Supported (`if_version`, `objects_*`) | Supported (`if_version`) | Supported | Supported |
 | RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |

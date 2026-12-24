@@ -43,7 +43,7 @@ TEST(v110_response_has_m72_keys) {
 
 TEST(v120_response_has_if_version) {
     AfiSensorInfo info;
-    CHECK(parse_json(R"({"return_code":0,"data":{"software_version":"3.1.3",)"
+    CHECK(parse_json(R"({"return_code":0,"data":{"software_version":"3.1.2",)"
                      R"("if_version":"1.2.0","m72_ptp_state":"SLAVE"}})", info) == 0);
     CHECK(info.if_version == "1.2.0");
     CHECK(info.generation == AfiInterfaceGeneration::kV1_2);

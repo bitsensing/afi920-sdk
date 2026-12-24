@@ -1,6 +1,6 @@
 # API Reference
 
-This reference describes SDK v2.3.0, which implements AFI920 interface v1.3.0 (sensor firmware 3.1.3, planned) and receives data from interface v1.2.0 (sensor firmware v3.1.2), v1.1.0 (sensor firmware v3.1.1) and v1.0.x sensors. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
+This reference describes SDK v2.3.0, which implements AFI920 interface v1.3.0 (sensor firmware: future release, TBD) and receives data from interface v1.2.0 (sensor firmware v3.1.2), v1.1.0 (sensor firmware v3.1.1) and v1.0.x sensors. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
 
 ## Protocol Stack
 
@@ -607,7 +607,7 @@ A PMOI payload is a 30-byte header (ISO23150 Header plus the 6-byte PMOI list he
 | `kUnknown` (0) | Not determined yet |
 | `kV1_0` (1) | Interface v1.0.x, firmware 3.0.0 to 3.1.0: data streams and CSII only |
 | `kV1_1` (2) | Interface v1.1.0, firmware 3.1.1 |
-| `kV1_2` (3) | Interface v1.2.0 and later (firmware 3.1.2, 3.1.3): `if_version` key, RDI header/chunk messages |
+| `kV1_2` (3) | Interface v1.2.0 and later (firmware 3.1.2 and later): `if_version` key, RDI header/chunk messages |
 
 ### `AfiRangeMode`
 

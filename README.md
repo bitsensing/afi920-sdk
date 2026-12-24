@@ -9,7 +9,7 @@
 C++ and Python SDK for the bitsensing **AFI920 4D Imaging Radar**.  
 Covers sensor discovery, RDI/SHII/SPI/PMOI data reception, CSII vehicle input, the Config API with its access modes, and firmware update.
 
-> **Version 2.3.0**: tracks AFI920 interface v1.3.0 (firmware 3.1.3, planned), which adds PMOI (tracked objects), and receives data from interface v1.2.0 (firmware v3.1.2), v1.1.0 (firmware v3.1.1) and v1.0.x sensors (firmware 3.0.0 to 3.1.0). See [CHANGELOG.md](CHANGELOG.md).
+> **Version 2.3.0**: tracks AFI920 interface v1.3.0 (firmware: future release, TBD), which adds PMOI (tracked objects), and receives data from interface v1.2.0 (firmware v3.1.2), v1.1.0 (firmware v3.1.1) and v1.0.x sensors (firmware 3.0.0 to 3.1.0). See [CHANGELOG.md](CHANGELOG.md).
 
 > **bitsensing**: [bitsensing.com](https://bitsensing.com)
 
@@ -291,9 +291,9 @@ python -c "import afi_sdk; print(afi_sdk.__version__)"
 
 ## Firmware Compatibility
 
-The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware 3.1.3). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
+The SDK receives data from sensors on interface v1.0.x (firmware 3.0.0 to 3.1.0), v1.1.0 (firmware 3.1.1), v1.2.0 (firmware 3.1.2) and v1.3.0 (firmware: future release, TBD). The Config API and the firmware update are interface v1.1.0 and later. Interface v1.3.0 has every function of v1.2.0 and adds PMOI.
 
-| Function | Interface v1.3.0 (FW 3.1.3) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
+| Function | Interface v1.3.0 (FW TBD) | Interface v1.2.0 (FW 3.1.2) | Interface v1.1.0 (FW 3.1.1) | Interface v1.0.x (FW 3.0.0 to 3.1.0) |
 |----------|---------------------------------|------------------|-----------------------------|--------------------------------------|
 | Discovery | Supported (`if_version`, `objects_*`) | Supported (`if_version`) | Supported | Supported |
 | RDI reception | Header/chunk messages, one `AfiRdiFrame` per scan | Header/chunk messages, one `AfiRdiFrame` per scan | One message per scan | One message per scan |
